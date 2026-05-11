@@ -36,6 +36,30 @@ const MISSIONS_FILE = path.join(DATA_DIR, "missions.json");
 const DECISIONS_FILE = path.join(DATA_DIR, "decisions.json");
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 
+// ─── Per-project working directory ────────────────────────────────────────
+// Reads /etc/mission-control/project-cwds.json (JSON map of projectId → absolute path)
+// to decide where to spawn claude for a given task. Falls back to WORKSPACE_ROOT
+// if the file is missing, the projectId is null, or the projectId isn't in the map.
+function getProjectCwd(projectId: string | null | undefined): string {
+  if (!projectId) return WORKSPACE_ROOT;
+  try {
+    const cfgPath = "/etc/mission-control/project-cwds.json";
+    if (existsSync(cfgPath)) {
+      const map = JSON.parse(readFileSync(cfgPath, "utf-8")) as Record<string, string>;
+      const cwd = map[projectId];
+      if (cwd) {
+        logger.info("run-task", `Project ${projectId} → cwd ${cwd}`);
+        return cwd;
+      }
+    }
+  } catch (err) {
+    logger.error("run-task", `getProjectCwd lookup failed: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return WORKSPACE_ROOT;
+}
+
+
+
 // ─── Active Runs File I/O ───────────────────────────────────────────────────
 
 interface ActiveRunEntry {
@@ -936,7 +960,7 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
       skipPermissions,
       allowedTools,
       agentTeams: useAgentTeams,
-      cwd: WORKSPACE_ROOT,
+      cwd: getProjectCwd(task.projectId),
       onSpawned: (pid) => {
         // Update the PID in active-runs immediately after spawn
         try {
