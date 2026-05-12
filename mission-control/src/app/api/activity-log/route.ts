@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getActivityLog, mutateActivityLog } from "@/lib/data";
+import { getActivityLog, getTasks, mutateActivityLog } from "@/lib/data";
 import type { ActivityEvent } from "@/lib/types";
 import { activityEventCreateSchema, validateBody, DEFAULT_LIMIT } from "@/lib/validations";
 import { generateId } from "@/lib/utils";
@@ -7,10 +7,11 @@ import { generateId } from "@/lib/utils";
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const actor = searchParams.get("actor");
-  const data = await getActivityLog();
+  const [data, tasksData] = await Promise.all([getActivityLog(), getTasks()]);
+  const visibleTaskIds = new Set(tasksData.tasks.filter((task) => !task.deletedAt).map((task) => task.id));
 
   const total = data.events.length;
-  let events = data.events;
+  let events = data.events.filter((event) => !event.taskId || visibleTaskIds.has(event.taskId));
 
   // Filter by actor if provided
   if (actor) {
