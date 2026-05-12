@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
+import { atomicWriteJsonFile, withDataWriteLock } from "@/lib/data";
 
 const RESPOND_RUNS_FILE = path.resolve(process.cwd(), "data", "respond-runs.json");
 
@@ -21,9 +22,6 @@ interface RespondRunEntry {
   error: string | null;
 }
 
-/**
- * Kill a process tree. Uses tree-kill if available, falls back to process.kill.
- */
 async function killProcess(pid: number): Promise<boolean> {
   if (pid <= 0) return false;
   try {
@@ -43,15 +41,6 @@ async function killProcess(pid: number): Promise<boolean> {
   }
 }
 
-/**
- * POST /api/inbox/respond/stop
- *
- * Body: { messageId } or { runId }
- *
- * Stops a running respond-run chain:
- * 1. Sets `stopped: true` in respond-runs.json (prevents next continuation)
- * 2. Kills the current PID
- */
 export async function POST(request: Request) {
   try {
     let body: { messageId?: string; runId?: string };
@@ -64,40 +53,43 @@ export async function POST(request: Request) {
     if (!body.messageId && !body.runId) {
       return NextResponse.json({ error: "messageId or runId is required" }, { status: 400 });
     }
-
     if (!existsSync(RESPOND_RUNS_FILE)) {
       return NextResponse.json({ error: "No active respond-runs" }, { status: 404 });
     }
 
-    const data = JSON.parse(readFileSync(RESPOND_RUNS_FILE, "utf-8")) as { runs: RespondRunEntry[] };
+    let failure: { body: Record<string, unknown>; status: number } | null = null;
+    const stoppedRun = await withDataWriteLock(RESPOND_RUNS_FILE, async (): Promise<{ id: string; pid: number } | null> => {
+      const data = JSON.parse(readFileSync(RESPOND_RUNS_FILE, "utf-8")) as { runs: RespondRunEntry[] };
+      const run = data.runs.find((r) => {
+        if (body.runId) return r.id === body.runId;
+        return r.messageId === body.messageId && r.status === "running";
+      });
 
-    // Find the running entry
-    const run = data.runs.find((r) => {
-      if (body.runId) return r.id === body.runId;
-      return r.messageId === body.messageId && r.status === "running";
+      if (!run) {
+        failure = { body: { error: "No active run found" }, status: 404 };
+        return null;
+      }
+
+      run.stopped = true;
+      run.status = "stopped";
+      run.completedAt = new Date().toISOString();
+      await atomicWriteJsonFile(RESPOND_RUNS_FILE, data);
+      return { id: run.id, pid: run.pid };
     });
 
-    if (!run) {
-      return NextResponse.json({ error: "No active run found" }, { status: 404 });
+    const routeFailure = failure as { body: Record<string, unknown>; status: number } | null;
+    if (routeFailure) {
+      return NextResponse.json(routeFailure.body, { status: routeFailure.status });
+    }
+    if (!stoppedRun) {
+      return NextResponse.json({ error: "Could not stop respond-run" }, { status: 500 });
     }
 
-    // Set stopped flag
-    run.stopped = true;
-    run.status = "stopped";
-    run.completedAt = new Date().toISOString();
-
-    writeFileSync(RESPOND_RUNS_FILE, JSON.stringify(data, null, 2), "utf-8");
-
-    // Kill the current process
-    let killed = false;
-    if (run.pid > 0) {
-      killed = await killProcess(run.pid);
-    }
-
+    const killed = stoppedRun.pid > 0 ? await killProcess(stoppedRun.pid) : false;
     return NextResponse.json({
-      runId: run.id,
+      runId: stoppedRun.id,
       killed,
-      message: `Respond-run ${run.id} stopped${killed ? " and process killed" : ""}`,
+      message: `Respond-run ${stoppedRun.id} stopped${killed ? " and process killed" : ""}`,
     });
   } catch (err) {
     return NextResponse.json(

@@ -16,10 +16,14 @@ import path from "path";
 import { AgentRunner } from "./runner";
 import { loadConfig } from "./config";
 import { logger } from "./logger";
+import { withDataWriteLock, writeJsonAtomicLocked } from "./state-lock";
+import { assertPromptPrivacyPreflight } from "./security";
 
 // ─── Paths ──────────────────────────────────────────────────────────────────
 
 const DATA_DIR = path.resolve(__dirname, "../../data");
+const TASKS_FILE = path.join(DATA_DIR, "tasks.json");
+const BRAIN_DUMP_FILE = path.join(DATA_DIR, "brain-dump.json");
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 
 // ─── Data Types ─────────────────────────────────────────────────────────────
@@ -53,6 +57,25 @@ interface AgentDef {
   name: string;
   description: string;
   status: string;
+}
+
+interface TriageTaskProposal {
+  brainDumpId: string;
+  title: string;
+  description: string;
+  importance: "important" | "not-important";
+  urgency: "urgent" | "not-urgent";
+  projectId: string | null;
+  milestoneId: string | null;
+  assignedTo: string;
+  subtasks?: Array<{ title: string; done?: boolean }>;
+  estimatedMinutes?: number | null;
+  acceptanceCriteria?: string[];
+  tags?: string[];
+}
+
+interface TriageOutput {
+  tasks: TriageTaskProposal[];
 }
 
 // ─── Data Reading ───────────────────────────────────────────────────────────
@@ -137,35 +160,127 @@ function buildTriagePrompt(entries: BrainDumpEntry[]): string {
   lines.push("   - importance: `\"important\"` or `\"not-important\"`");
   lines.push("   - urgency: `\"urgent\"` or `\"not-urgent\"`");
   lines.push("");
-  lines.push("2. **Create a task** by reading `mission-control/data/tasks.json`, adding a new task object to the `tasks` array, and writing it back. Task fields:");
-  lines.push("   - `id`: `\"task_{timestamp}\"` (use Date.now())");
-  lines.push("   - `title`: A clear, action-oriented title derived from the brain dump content");
-  lines.push("   - `description`: Expand on the idea with context");
-  lines.push("   - `importance` and `urgency`: From your categorization");
-  lines.push("   - `kanban`: `\"not-started\"`");
-  lines.push("   - `projectId`: Link to a relevant mission if applicable, or `null`");
-  lines.push("   - `milestoneId`: Link to a relevant objective if applicable, or `null`");
-  lines.push("   - `assignedTo`: The most suitable AI agent ID, or `\"me\"` for human tasks");
-  lines.push("   - `collaborators`: `[]`");
-  lines.push("   - `subtasks`: Break into sub-steps if the task is complex, otherwise `[]`");
-  lines.push("   - `blockedBy`: `[]`");
-  lines.push("   - `estimatedMinutes`: Your best estimate, or `null`");
-  lines.push("   - `actualMinutes`: `null`");
-  lines.push("   - `acceptanceCriteria`: `[]`");
-  lines.push("   - `tags`: Relevant tags");
-  lines.push("   - `notes`: `\"\"`");
-  lines.push("   - `createdAt` and `updatedAt`: Current ISO timestamp");
-  lines.push("   - `completedAt`: `null`");
+  lines.push("2. **Propose a task** for Mission Control to create. Do NOT edit `mission-control/data/tasks.json` or `mission-control/data/brain-dump.json` directly.");
+  lines.push("3. Return ONLY a JSON object in this exact shape, with one item per entry:");
+  lines.push("```json");
+  lines.push("{");
+  lines.push("  \"tasks\": [");
+  lines.push("    {");
+  lines.push("      \"brainDumpId\": \"bd_example\",");
+  lines.push("      \"title\": \"Clear action title\",");
+  lines.push("      \"description\": \"Expanded context\",");
+  lines.push("      \"importance\": \"important\",");
+  lines.push("      \"urgency\": \"urgent\",");
+  lines.push("      \"projectId\": null,");
+  lines.push("      \"milestoneId\": null,");
+  lines.push("      \"assignedTo\": \"me\",");
+  lines.push("      \"subtasks\": [],");
+  lines.push("      \"estimatedMinutes\": null,");
+  lines.push("      \"acceptanceCriteria\": [],");
+  lines.push("      \"tags\": []");
+  lines.push("    }");
+  lines.push("  ]");
+  lines.push("}");
+  lines.push("```");
   lines.push("");
-  lines.push("3. **Mark the brain dump entry as processed** by reading `mission-control/data/brain-dump.json`, finding the entry by ID, setting `processed` to `true` and `convertedTo` to the task ID you created, and writing the file back.");
-  lines.push("");
-  lines.push("## Important");
-  lines.push("");
-  lines.push("- Read each JSON file before writing. Use 2-space indentation.");
-  lines.push("- Do NOT delete or modify existing entries — only add new tasks and update the `processed`/`convertedTo` fields on brain dump entries.");
-  lines.push("- You MUST complete both step 2 (create task) AND step 3 (mark entry processed) for each entry.");
+  lines.push("Mission Control will validate your JSON and perform all state updates under its data lock.");
+  lines.push("Do not include commentary outside the JSON.");
 
-  return lines.join("\n");
+  const prompt = lines.join("\n");
+  assertPromptPrivacyPreflight(prompt);
+  return prompt;
+}
+
+
+function extractAgentText(stdout: string): string {
+  try {
+    const parsed = JSON.parse(stdout) as Record<string, unknown>;
+    if (typeof parsed.result === "string") return parsed.result;
+  } catch {
+    // Fall through to raw stdout.
+  }
+  return stdout;
+}
+
+function parseTriageOutput(stdout: string): TriageOutput {
+  const text = extractAgentText(stdout).trim();
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i)?.[1]?.trim();
+  const candidate = fenced ?? text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+  const parsed = JSON.parse(candidate) as Partial<TriageOutput>;
+  if (!Array.isArray(parsed.tasks)) {
+    throw new Error("Triage output did not include a tasks array");
+  }
+  return { tasks: parsed.tasks as TriageTaskProposal[] };
+}
+
+function cleanString(value: unknown, fallback: string): string {
+  if (typeof value !== "string") return fallback;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : fallback;
+}
+
+function cleanNullableString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function applyTriageOutput(entries: BrainDumpEntry[], stdout: string): number {
+  const output = parseTriageOutput(stdout);
+  const entryIds = new Set(entries.map((entry) => entry.id));
+  const now = new Date().toISOString();
+  let createdCount = 0;
+
+  return withDataWriteLock(TASKS_FILE, () => {
+    const tasksData = readJSON<{ tasks: Array<Record<string, unknown>> }>("tasks.json") ?? { tasks: [] };
+    const dumpData = readJSON<{ entries: BrainDumpEntry[] }>("brain-dump.json");
+    if (!dumpData) throw new Error("Could not re-read brain-dump.json while applying triage output");
+
+    for (const proposal of output.tasks) {
+      if (!entryIds.has(proposal.brainDumpId)) continue;
+      const entry = dumpData.entries.find((candidate) => candidate.id === proposal.brainDumpId && !candidate.processed);
+      if (!entry) continue;
+
+      const taskId = `task_${Date.now()}_${createdCount}`;
+      tasksData.tasks.push({
+        id: taskId,
+        title: cleanString(proposal.title, entry.content.slice(0, 80) || "Triaged brain dump item"),
+        description: cleanString(proposal.description, entry.content),
+        importance: proposal.importance === "not-important" ? "not-important" : "important",
+        urgency: proposal.urgency === "not-urgent" ? "not-urgent" : "urgent",
+        kanban: "not-started",
+        projectId: cleanNullableString(proposal.projectId),
+        milestoneId: cleanNullableString(proposal.milestoneId),
+        assignedTo: cleanString(proposal.assignedTo, "me"),
+        collaborators: [],
+        dailyActions: [],
+        subtasks: Array.isArray(proposal.subtasks)
+          ? proposal.subtasks.map((subtask) => ({ title: cleanString(subtask.title, "Follow-up"), done: subtask.done === true }))
+          : [],
+        blockedBy: [],
+        estimatedMinutes: typeof proposal.estimatedMinutes === "number" ? proposal.estimatedMinutes : null,
+        actualMinutes: null,
+        acceptanceCriteria: Array.isArray(proposal.acceptanceCriteria) ? proposal.acceptanceCriteria.filter((item) => typeof item === "string") : [],
+        fieldTaskIds: [],
+        comments: [],
+        tags: Array.isArray(proposal.tags) ? proposal.tags.filter((item) => typeof item === "string") : entry.tags,
+        notes: "",
+        createdAt: now,
+        updatedAt: now,
+        dueDate: null,
+        completedAt: null,
+        deletedAt: null,
+      });
+
+      entry.processed = true;
+      entry.convertedTo = taskId;
+      createdCount++;
+    }
+
+    writeJsonAtomicLocked(TASKS_FILE, tasksData);
+    writeJsonAtomicLocked(BRAIN_DUMP_FILE, dumpData);
+    return createdCount;
+  });
 }
 
 // ─── CLI Argument Parsing ───────────────────────────────────────────────────
@@ -223,7 +338,8 @@ async function main() {
     });
 
     if (result.exitCode === 0) {
-      logger.info("brain-dump-triage", `Auto-triage completed for ${entries.length} entries`);
+      const createdCount = applyTriageOutput(entries, result.stdout);
+      logger.info("brain-dump-triage", `Auto-triage completed for ${entries.length} entries; created ${createdCount} task(s)`);
     } else {
       logger.error(
         "brain-dump-triage",

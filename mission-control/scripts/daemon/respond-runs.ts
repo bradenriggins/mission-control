@@ -8,10 +8,11 @@
  * Continuations increment `continuationIndex` on the same run entry.
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
 import type { RespondRunEntry, RespondRunsFile, ClaudeUsage } from "./types";
 import { logger } from "./logger";
+import { mutateJsonFileLocked, writeJsonAtomicLocked } from "./state-lock";
 
 const DATA_DIR = path.resolve(__dirname, "../../data");
 const RESPOND_RUNS_FILE = path.join(DATA_DIR, "respond-runs.json");
@@ -31,7 +32,11 @@ export function readRespondRuns(): RespondRunsFile {
 }
 
 export function writeRespondRuns(data: RespondRunsFile): void {
-  writeFileSync(RESPOND_RUNS_FILE, JSON.stringify(data, null, 2), "utf-8");
+  writeJsonAtomicLocked(RESPOND_RUNS_FILE, data);
+}
+
+function mutateRespondRuns<R>(fn: (data: RespondRunsFile) => R): R {
+  return mutateJsonFileLocked<RespondRunsFile, R>(RESPOND_RUNS_FILE, { runs: [] }, fn);
 }
 
 // ─── Queries ────────────────────────────────────────────────────────────────
@@ -59,9 +64,10 @@ export function getRunningRuns(): RespondRunEntry[] {
 
 /** Create a new respond-run entry */
 export function createRespondRun(entry: RespondRunEntry): void {
-  const data = readRespondRuns();
-  data.runs.push(entry);
-  writeRespondRuns(pruneOldRuns(data));
+  mutateRespondRuns((data) => {
+    data.runs.push(entry);
+    pruneOldRuns(data);
+  });
 }
 
 /** Update an existing respond-run by ID */
@@ -69,24 +75,23 @@ export function updateRespondRun(
   runId: string,
   updates: Partial<Pick<RespondRunEntry, "pid" | "status" | "continuationIndex" | "completedAt" | "costUsd" | "numTurns" | "usage" | "error" | "stopped">>,
 ): void {
-  const data = readRespondRuns();
-  const run = data.runs.find((r) => r.id === runId);
-  if (!run) {
-    logger.warn("respond-runs", `Run not found: ${runId}`);
-    return;
-  }
+  mutateRespondRuns((data) => {
+    const run = data.runs.find((r) => r.id === runId);
+    if (!run) {
+      logger.warn("respond-runs", `Run not found: ${runId}`);
+      return;
+    }
 
-  if (updates.pid !== undefined) run.pid = updates.pid;
-  if (updates.status !== undefined) run.status = updates.status;
-  if (updates.continuationIndex !== undefined) run.continuationIndex = updates.continuationIndex;
-  if (updates.completedAt !== undefined) run.completedAt = updates.completedAt;
-  if (updates.costUsd !== undefined) run.costUsd = updates.costUsd;
-  if (updates.numTurns !== undefined) run.numTurns = updates.numTurns;
-  if (updates.usage !== undefined) run.usage = updates.usage;
-  if (updates.error !== undefined) run.error = updates.error;
-  if (updates.stopped !== undefined) run.stopped = updates.stopped;
-
-  writeRespondRuns(data);
+    if (updates.pid !== undefined) run.pid = updates.pid;
+    if (updates.status !== undefined) run.status = updates.status;
+    if (updates.continuationIndex !== undefined) run.continuationIndex = updates.continuationIndex;
+    if (updates.completedAt !== undefined) run.completedAt = updates.completedAt;
+    if (updates.costUsd !== undefined) run.costUsd = updates.costUsd;
+    if (updates.numTurns !== undefined) run.numTurns = updates.numTurns;
+    if (updates.usage !== undefined) run.usage = updates.usage;
+    if (updates.error !== undefined) run.error = updates.error;
+    if (updates.stopped !== undefined) run.stopped = updates.stopped;
+  });
 }
 
 /** Accumulate cost/usage from a continuation session */
@@ -96,27 +101,26 @@ export function accumulateRunCost(
   sessionTurns: number | null,
   sessionUsage: ClaudeUsage | null,
 ): void {
-  const data = readRespondRuns();
-  const run = data.runs.find((r) => r.id === runId);
-  if (!run) return;
+  mutateRespondRuns((data) => {
+    const run = data.runs.find((r) => r.id === runId);
+    if (!run) return;
 
-  if (sessionCost != null) {
-    run.costUsd = (run.costUsd ?? 0) + sessionCost;
-  }
-  if (sessionTurns != null) {
-    run.numTurns = (run.numTurns ?? 0) + sessionTurns;
-  }
-  if (sessionUsage) {
-    if (!run.usage) {
-      run.usage = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+    if (sessionCost != null) {
+      run.costUsd = (run.costUsd ?? 0) + sessionCost;
     }
-    run.usage.inputTokens += sessionUsage.inputTokens || 0;
-    run.usage.outputTokens += sessionUsage.outputTokens || 0;
-    run.usage.cacheReadInputTokens += sessionUsage.cacheReadInputTokens || 0;
-    run.usage.cacheCreationInputTokens += sessionUsage.cacheCreationInputTokens || 0;
-  }
-
-  writeRespondRuns(data);
+    if (sessionTurns != null) {
+      run.numTurns = (run.numTurns ?? 0) + sessionTurns;
+    }
+    if (sessionUsage) {
+      if (!run.usage) {
+        run.usage = { inputTokens: 0, outputTokens: 0, cacheReadInputTokens: 0, cacheCreationInputTokens: 0 };
+      }
+      run.usage.inputTokens += sessionUsage.inputTokens || 0;
+      run.usage.outputTokens += sessionUsage.outputTokens || 0;
+      run.usage.cacheReadInputTokens += sessionUsage.cacheReadInputTokens || 0;
+      run.usage.cacheCreationInputTokens += sessionUsage.cacheCreationInputTokens || 0;
+    }
+  });
 }
 
 // ─── Cleanup ────────────────────────────────────────────────────────────────

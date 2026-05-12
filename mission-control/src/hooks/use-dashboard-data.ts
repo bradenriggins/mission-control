@@ -21,6 +21,14 @@ export interface DashboardAttention {
   doQuadrantNotStarted: number;
 }
 
+export interface DashboardOutcomeMetric {
+  id: string;
+  label: string;
+  value: string;
+  detail: string;
+  tone: "good" | "warn" | "danger" | "neutral";
+}
+
 export interface DashboardEisenhowerCounts {
   do: number;
   schedule: number;
@@ -31,6 +39,7 @@ export interface DashboardEisenhowerCounts {
 export interface DashboardData {
   stats: DashboardStats;
   attention: DashboardAttention;
+  outcomes: DashboardOutcomeMetric[];
   eisenhowerCounts: DashboardEisenhowerCounts;
   unreadMessages: InboxMessage[];
   pendingDecisionsList: DecisionItem[];

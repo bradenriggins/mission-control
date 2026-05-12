@@ -3,6 +3,12 @@ import { readFileSync, existsSync } from "fs";
 import { spawn } from "child_process";
 import path from "path";
 import { getDaemonConfig, mutateDaemonConfig } from "@/lib/data";
+import {
+  buildAutonomyPolicyError,
+  getDaemonAutonomyViolation,
+  mergeDaemonConfig,
+  type AutonomyPolicyViolation,
+} from "@/lib/autonomy-policy";
 import { daemonConfigUpdateSchema, validateBody } from "@/lib/validations";
 import { requireOwner } from "@/lib/owner-guard";
 
@@ -10,7 +16,18 @@ const DATA_DIR = path.resolve(process.cwd(), "data");
 const STATUS_FILE = path.join(DATA_DIR, "daemon-status.json");
 const PID_FILE = path.join(DATA_DIR, "daemon.pid");
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+class AutonomyPolicyRouteError extends Error {
+  constructor(
+    readonly violation: AutonomyPolicyViolation,
+    readonly status: number,
+  ) {
+    super(violation.message);
+  }
+}
+
+function autonomyPolicyResponse(violation: AutonomyPolicyViolation, status: number) {
+  return NextResponse.json(buildAutonomyPolicyError(violation), { status });
+}
 
 function readJSON(file: string): unknown {
   try {
@@ -40,8 +57,6 @@ function getPid(): number | null {
   }
 }
 
-// ─── GET: Read daemon status + config ────────────────────────────────────────
-
 export async function GET() {
   const status = readJSON(STATUS_FILE) ?? {
     status: "stopped",
@@ -55,13 +70,11 @@ export async function GET() {
   };
   const config = await getDaemonConfig();
 
-  // Verify daemon is actually running (PID check)
   const pid = getPid();
   const isRunning = pid !== null && isProcessRunning(pid);
   const statusObj = status as Record<string, unknown>;
 
   if (!isRunning && statusObj.status === "running") {
-    // Daemon crashed — update status
     statusObj.status = "stopped";
     statusObj.pid = null;
   }
@@ -73,8 +86,6 @@ export async function GET() {
   });
 }
 
-// ─── POST: Start/stop daemon ─────────────────────────────────────────────────
-
 export async function POST(request: Request) {
   try {
     const body = await request.json();
@@ -84,6 +95,12 @@ export async function POST(request: Request) {
     if (ownerCheck) return ownerCheck;
 
     if (action === "start") {
+      const config = await getDaemonConfig();
+      const violation = getDaemonAutonomyViolation(config);
+      if (violation) {
+        return autonomyPolicyResponse(violation, 409);
+      }
+
       const pid = getPid();
       if (pid && isProcessRunning(pid)) {
         return NextResponse.json(
@@ -92,9 +109,6 @@ export async function POST(request: Request) {
         );
       }
 
-      // SECURITY: Use process.execPath (node.exe) directly instead of tsx.cmd wrapper.
-      // On Windows, .cmd files cannot be spawned with shell: false (EINVAL error).
-      // Using node --import tsx achieves the same result without a shell.
       const cwd = process.cwd();
       const scriptPath = path.resolve(cwd, "scripts", "daemon", "index.ts");
 
@@ -136,20 +150,14 @@ export async function POST(request: Request) {
   }
 }
 
-// ─── PUT: Update daemon config ───────────────────────────────────────────────
-
 export async function PUT(request: Request) {
-  // Validate request body against Zod schema
   const validation = await validateBody(request, daemonConfigUpdateSchema);
   if (!validation.success) return validation.error;
   const updates = validation.data;
 
-  // Daemon config changes require owner authorization
   const ownerCheck = await requireOwner(updates as Record<string, unknown>);
   if (ownerCheck) return ownerCheck;
 
-  // SECURITY: Reject attempts to enable skipPermissions via API.
-  // This can only be set by manually editing data/daemon-config.json.
   if (updates.execution?.skipPermissions === true) {
     return NextResponse.json(
       {
@@ -160,15 +168,26 @@ export async function PUT(request: Request) {
     );
   }
 
-  // Atomic read-modify-write with mutex
-  const newConfig = await mutateDaemonConfig(async (currentConfig) => {
-    // Section-level merge: replace entire sections, not individual fields
-    if (updates.polling) currentConfig.polling = updates.polling;
-    if (updates.concurrency) currentConfig.concurrency = updates.concurrency;
-    if (updates.schedule) currentConfig.schedule = updates.schedule;
-    if (updates.execution) currentConfig.execution = updates.execution;
-    return { ...currentConfig };
-  });
+  try {
+    const newConfig = await mutateDaemonConfig(async (currentConfig) => {
+      const proposedConfig = mergeDaemonConfig(currentConfig, updates as Record<string, unknown>);
+      const violation = getDaemonAutonomyViolation(proposedConfig);
+      if (violation) {
+        throw new AutonomyPolicyRouteError(violation, 403);
+      }
 
-  return NextResponse.json({ message: "Config updated", config: newConfig });
+      if (updates.polling) currentConfig.polling = updates.polling;
+      if (updates.concurrency) currentConfig.concurrency = updates.concurrency;
+      if (updates.schedule) currentConfig.schedule = updates.schedule;
+      if (updates.execution) currentConfig.execution = updates.execution;
+      return { ...currentConfig };
+    });
+
+    return NextResponse.json({ message: "Config updated", config: newConfig });
+  } catch (err) {
+    if (err instanceof AutonomyPolicyRouteError) {
+      return autonomyPolicyResponse(err.violation, err.status);
+    }
+    throw err;
+  }
 }

@@ -9,16 +9,18 @@
  *   2. Loads the recipient agent's persona from agents.json
  *   3. Posts a quick ack (first session only)
  *   4. Spawns Claude Code to generate the response
- *   5. On timeout/max-turns, posts a progress update and re-spawns itself
+ *   5. On timeout, posts a progress update and re-spawns itself
  *   6. Ensures a final reply is posted to inbox.json
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { spawn } from "child_process";
 import path from "path";
 import { AgentRunner, parseClaudeOutput } from "./runner";
 import { loadConfig } from "./config";
 import { logger } from "./logger";
+import { mutateJsonFileLocked } from "./state-lock";
+import { assertPromptPrivacyPreflight } from "./security";
 import {
   createRespondRun,
   updateRespondRun,
@@ -242,26 +244,13 @@ function buildRespondPrompt(agent: AgentDef, message: InboxMessage, continuation
   lines.push("");
   lines.push("Keep your reply concise but thorough.");
   lines.push("");
-  lines.push("After composing your reply, write it to the inbox by modifying `mission-control/data/inbox.json`.");
-  lines.push("Add a new message entry with these fields:");
-  lines.push(`- id: "msg_${Date.now() + 1000}" (or use Date.now() in your code)`);
-  lines.push(`- from: "${agent.id}"`);
-  lines.push(`- to: "${message.from}"`);
-  lines.push(`- type: "update"`);
-  lines.push(`- taskId: ${message.taskId ? `"${message.taskId}"` : "null"}`);
-  lines.push(`- subject: "${message.subject.startsWith("Re: ") ? message.subject : `Re: ${message.subject}`}"`);
-  lines.push("- body: <your reply content>");
-  lines.push(`- status: "unread"`);
-  lines.push(`- createdAt: <current ISO timestamp>`);
-  lines.push(`- readAt: null`);
+  lines.push("Do NOT modify `mission-control/data/inbox.json` or any shared Mission Control JSON files directly.");
+  lines.push("Return your reply as the final response text. Mission Control will capture that output and post it to the inbox under its state lock.");
+  lines.push("Always produce a useful reply, even if you could not complete every requested action. A partial update is better than no reply.");
   lines.push("");
-  lines.push("Read the current inbox.json first, add your message to the messages array, then write it back.");
-  lines.push("Use 2-space JSON indentation. Do NOT delete or modify existing messages.");
-  lines.push("");
-  lines.push("**IMPORTANT**: Writing your reply to inbox.json is your most critical task.");
-  lines.push("Always ensure a reply is posted, even if you couldn't complete all requested work.");
-  lines.push("A partial update is better than no reply.");
 
+  const prompt = lines.join("\n");
+  assertPromptPrivacyPreflight(prompt);
   return lines.join("\n");
 }
 
@@ -273,12 +262,9 @@ const ACTIVITY_LOG_FILE = path.join(DATA_DIR, "activity-log.json");
 /** Post a message to inbox.json */
 function postToInbox(msg: InboxMessage): void {
   try {
-    const inboxRaw = existsSync(INBOX_FILE)
-      ? readFileSync(INBOX_FILE, "utf-8")
-      : '{"messages":[]}';
-    const inboxData = JSON.parse(inboxRaw) as { messages: InboxMessage[] };
-    inboxData.messages.push(msg);
-    writeFileSync(INBOX_FILE, JSON.stringify(inboxData, null, 2), "utf-8");
+    mutateJsonFileLocked<{ messages: InboxMessage[] }, void>(INBOX_FILE, { messages: [] }, (inboxData) => {
+      inboxData.messages.push(msg);
+    });
   } catch (err) {
     logger.error("inbox-respond", `Failed to post to inbox: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -333,26 +319,23 @@ function ensureReplyPosted(agent: AgentDef, originalMessage: InboxMessage, stdou
   const now = new Date().toISOString();
   const originalTime = new Date(originalMessage.createdAt).getTime();
 
-  // 1. Check if the agent already wrote a reply
+  // 1. Post the captured reply unless a legacy/direct write already did it.
   try {
-    const inboxRaw = existsSync(INBOX_FILE)
-      ? readFileSync(INBOX_FILE, "utf-8")
-      : '{"messages":[]}';
-    const inboxData = JSON.parse(inboxRaw) as { messages: InboxMessage[] };
+    mutateJsonFileLocked<{ messages: InboxMessage[] }, void>(INBOX_FILE, { messages: [] }, (inboxData) => {
+      const agentReplied = inboxData.messages.some((m) =>
+        m.from === agent.id &&
+        m.to === originalMessage.from &&
+        new Date(m.createdAt).getTime() > originalTime
+      );
 
-    const agentReplied = inboxData.messages.some((m) =>
-      m.from === agent.id &&
-      m.to === originalMessage.from &&
-      new Date(m.createdAt).getTime() > originalTime
-    );
+      if (agentReplied) {
+        logger.info("inbox-respond", `Agent ${agent.id} already wrote its reply`);
+        return;
+      }
 
-    if (!agentReplied) {
-      // Agent didn't write a reply — post a fallback
       let summary: string;
       if (timedOut && !stdout.trim()) {
-        // Process was killed on timeout — stdout is empty because Claude Code writes JSON at exit
         summary = "I was working on your request but ran out of time before finishing. "
-          + "Any work I completed may already be saved in the data files. "
           + "You can retry with a more focused request, or break it into smaller steps.";
       } else {
         summary = extractSummary(stdout);
@@ -373,34 +356,26 @@ function ensureReplyPosted(agent: AgentDef, originalMessage: InboxMessage, stdou
         createdAt: now,
         readAt: null,
       });
-
-      writeFileSync(INBOX_FILE, JSON.stringify(inboxData, null, 2), "utf-8");
-      logger.info("inbox-respond", `Posted fallback reply for agent ${agent.id}`);
-    } else {
-      logger.info("inbox-respond", `Agent ${agent.id} already wrote its reply`);
-    }
+      logger.info("inbox-respond", `Posted captured reply for agent ${agent.id}`);
+    });
   } catch (err) {
     logger.error("inbox-respond", `Failed to ensure reply posted: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+
   // 2. Log activity event
   try {
-    const logRaw = existsSync(ACTIVITY_LOG_FILE)
-      ? readFileSync(ACTIVITY_LOG_FILE, "utf-8")
-      : '{"events":[]}';
-    const logData = JSON.parse(logRaw) as { events: Array<Record<string, unknown>> };
-
-    logData.events.push({
-      id: `evt_${Date.now()}`,
-      type: "message_sent",
-      actor: agent.id,
-      taskId: originalMessage.taskId,
-      summary: `${agent.name} replied to inbox message`,
-      details: `Replied to: "${originalMessage.subject}" from ${originalMessage.from}`,
-      timestamp: now,
+    mutateJsonFileLocked<{ events: Array<Record<string, unknown>> }, void>(ACTIVITY_LOG_FILE, { events: [] }, (logData) => {
+      logData.events.push({
+        id: `evt_${Date.now()}`,
+        type: "message_sent",
+        actor: agent.id,
+        taskId: originalMessage.taskId,
+        summary: `${agent.name} replied to inbox message`,
+        details: `Replied to: "${originalMessage.subject}" from ${originalMessage.from}`,
+        timestamp: now,
+      });
     });
-
-    writeFileSync(ACTIVITY_LOG_FILE, JSON.stringify(logData, null, 2), "utf-8");
   } catch (err) {
     logger.error("inbox-respond", `Failed to log activity: ${err instanceof Error ? err.message : String(err)}`);
   }

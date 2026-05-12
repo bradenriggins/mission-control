@@ -106,7 +106,7 @@ describe("daemonConfigUpdateSchema", () => {
 
 // ─── Prompt Fence Escape Tests ──────────────────────────────────────────────
 
-import { fenceTaskData, escapeFenceContent } from "../scripts/daemon/security";
+import { fenceTaskData, escapeFenceContent, preflightPromptPrivacy } from "../scripts/daemon/security";
 
 describe("escapeFenceContent", () => {
   it("escapes </task-context> within content", () => {
@@ -143,6 +143,45 @@ describe("fenceTaskData - escape integration", () => {
     const normal = "Build the login page";
     const result = fenceTaskData(normal);
     expect(result).toBe("<task-context>\nBuild the login page\n</task-context>");
+  });
+});
+
+describe("preflightPromptPrivacy", () => {
+  it("allows prompts when every email is an explicit CHCP teammate email", () => {
+    const result = preflightPromptPrivacy(
+      "Ask Amy (abeard@chcp.edu), Aleida (alhernandez@chcp.edu), and Braden (briggins@chcp.edu) to review the course notes."
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.findings).toEqual([]);
+  });
+
+  it("blocks non-teammate email addresses even on the CHCP domain", () => {
+    const result = preflightPromptPrivacy(
+      "Please follow up with student Jane at jstudent@chcp.edu about the quiz."
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.findings).toContain("email");
+    expect(result.message).toMatch(/blocked before agent spawn/i);
+  });
+
+  it("blocks student name plus grade or assessment context", () => {
+    const result = preflightPromptPrivacy(
+      "Jane Doe scored 88 on the MindTap quiz for DAC110. Check whether she passed the exam."
+    );
+
+    expect(result.ok).toBe(false);
+    expect(result.findings).toContain("student_education_record_context");
+  });
+
+  it("allows platform and course-build task language without student identifiers", () => {
+    const result = preflightPromptPrivacy(
+      "Per active/product/02: VPS file browser and Google Drive mirror missing. Cengage Select Content picker re-run needed for MBCC courses."
+    );
+
+    expect(result.ok).toBe(true);
+    expect(result.findings).toEqual([]);
   });
 });
 

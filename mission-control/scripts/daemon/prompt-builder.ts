@@ -1,7 +1,7 @@
 import { readFileSync, existsSync } from "fs";
 import path from "path";
 import { logger } from "./logger";
-import { fenceTaskData, enforcePromptLimit } from "./security";
+import { assertPromptPrivacyPreflight, fenceTaskData, enforcePromptLimit } from "./security";
 import type { ProjectRunsFile, ProjectRunTaskEntry } from "./types";
 
 // Paths relative to mission-control/
@@ -189,23 +189,13 @@ function buildSOP(agentId: string, task: TaskDef): string {
 
   if (task.subtasks.length > 0) {
     lines.push("");
-    lines.push("## Subtask Progress Tracking");
+    lines.push("## Subtask Progress Reporting");
     lines.push("");
-    lines.push("As you complete each subtask, update its `done` field to `true` in `/var/lib/mission-control/data/tasks.json`.");
-    lines.push("This lets the dashboard show real-time progress to the user.");
-    lines.push("");
-    lines.push("To update a subtask:");
-    lines.push("1. Read `/var/lib/mission-control/data/tasks.json`");
-    lines.push(`2. Find the task with id \`${task.id}\``);
-    lines.push("3. In its `subtasks` array, set `done: true` for the completed subtask");
-    lines.push("4. Update the task's `updatedAt` to the current ISO timestamp");
-    lines.push("5. Write the file back with 2-space indentation");
-    lines.push("");
-    lines.push("Do this IMMEDIATELY after completing each subtask, before moving to the next one.");
-    lines.push("Only update `subtasks[].done` and `updatedAt` — do NOT change any other task fields.");
-    lines.push("");
-    lines.push("**THIS IS REQUIRED** — the user monitors progress in real-time through the dashboard.");
+    lines.push("Do NOT edit `/var/lib/mission-control/data/tasks.json` for subtask bookkeeping.");
+    lines.push("As you work, keep track of completed subtasks privately and include a concise `Subtasks completed:` section in your final summary.");
+    lines.push("Mission Control owns task state updates under its data lock after the run completes.");
   }
+
 
   return lines.join("\n");
 }
@@ -482,27 +472,39 @@ export function buildTaskPrompt(agentId: string, task: TaskDef, missionId?: stri
   const sop = buildSOP(agentId, task);
 
   const sections: string[] = [persona];
+  const privacySections: string[] = [];
 
   // Inject Field Ops context for agents with the field_ops skill
   const hasFieldOpsSkill = skills.some(s => s.id === "skill_field_ops") || agent.skillIds.includes("skill_field_ops");
   if (hasFieldOpsSkill) {
     const fieldOpsCtx = buildFieldOpsContext(agentId, task);
-    if (fieldOpsCtx) sections.push(fieldOpsCtx);
+    if (fieldOpsCtx) {
+      sections.push(fieldOpsCtx);
+      privacySections.push(fieldOpsCtx);
+    }
   }
 
   // Inject mission restart context (what has been done previously)
   if (missionId) {
     const restartCtx = buildRestartContext(missionId);
-    if (restartCtx) sections.push(restartCtx);
+    if (restartCtx) {
+      sections.push(restartCtx);
+      privacySections.push(restartCtx);
+    }
   }
 
   // Inject retry context (user guidance from decisions)
   const retryCtx = buildRetryContext(task.id);
-  if (retryCtx) sections.push(retryCtx);
+  if (retryCtx) {
+    sections.push(retryCtx);
+    privacySections.push(retryCtx);
+  }
 
   sections.push(taskInstructions, sop);
+  privacySections.push(taskInstructions);
 
   const fullPrompt = sections.join("\n\n");
+  assertPromptPrivacyPreflight(privacySections.join("\n\n"));
   return enforcePromptLimit(fullPrompt);
 }
 
@@ -515,12 +517,15 @@ export function buildScheduledPrompt(command: string): string {
 
   if (existsSync(cmdFile)) {
     const content = readFileSync(cmdFile, "utf-8");
+    assertPromptPrivacyPreflight(content);
     return enforcePromptLimit(content);
   }
 
   // Fallback: generic prompt
   logger.warn("prompt-builder", `No command file found for /${command}, using generic prompt`);
-  return `Run the /${command} workflow. Read /var/lib/mission-control/data/ai-context.md first for context.`;
+  const fallback = `Run the /${command} workflow. Read /var/lib/mission-control/data/ai-context.md first for context.`;
+  assertPromptPrivacyPreflight(fallback);
+  return fallback;
 }
 
 /**

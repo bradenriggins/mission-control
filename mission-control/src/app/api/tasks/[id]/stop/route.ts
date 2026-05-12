@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
+import { atomicWriteJsonFile, withDataWriteLock } from "@/lib/data";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 
@@ -11,10 +12,6 @@ function readJSON<T>(file: string): T | null {
   } catch {
     return null;
   }
-}
-
-function writeJSON(file: string, data: unknown): void {
-  writeFileSync(file, JSON.stringify(data, null, 2), "utf-8");
 }
 
 interface RunEntry {
@@ -32,9 +29,6 @@ interface TaskEntry {
   updatedAt: string;
 }
 
-/**
- * Kill a process tree.
- */
 async function killProcess(pid: number): Promise<boolean> {
   if (pid <= 0) return false;
   try {
@@ -54,53 +48,50 @@ async function killProcess(pid: number): Promise<boolean> {
   }
 }
 
-// ─── POST: Stop a running task ──────────────────────────────────────────────
-
 export async function POST(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: taskId } = await params;
   const now = new Date().toISOString();
-
-  // 1. Find running entry for this task
   const runsPath = path.join(DATA_DIR, "active-runs.json");
-  const runsData = readJSON<{ runs: RunEntry[] }>(runsPath) ?? { runs: [] };
-  const runEntry = runsData.runs.find(
-    (r) => r.taskId === taskId && r.status === "running"
-  );
-
-  if (!runEntry) {
-    return NextResponse.json(
-      { error: "Task is not currently running" },
-      { status: 404 }
-    );
-  }
-
-  // 2. Kill the process
-  const killed = await killProcess(runEntry.pid);
-
-  // 3. Update run entry
-  runEntry.status = "stopped";
-  runEntry.completedAt = now;
-  runEntry.error = "Stopped by user";
-  writeJSON(runsPath, runsData);
-
-  // 4. Reset task to not-started
   const tasksPath = path.join(DATA_DIR, "tasks.json");
-  const tasksData = readJSON<{ tasks: TaskEntry[] }>(tasksPath);
-  if (tasksData) {
-    const task = tasksData.tasks.find((t) => t.id === taskId);
-    if (task && task.kanban === "in-progress") {
-      task.kanban = "not-started";
-      task.updatedAt = now;
-      writeJSON(tasksPath, tasksData);
+
+  let failure: { body: Record<string, unknown>; status: number } | null = null;
+  const stopPlan = await withDataWriteLock(runsPath, async (): Promise<{ pid: number } | null> => {
+    const runsData = readJSON<{ runs: RunEntry[] }>(runsPath) ?? { runs: [] };
+    const runEntry = runsData.runs.find((r) => r.taskId === taskId && r.status === "running");
+    if (!runEntry) {
+      failure = { body: { error: "Task is not currently running" }, status: 404 };
+      return null;
     }
+
+    runEntry.status = "stopped";
+    runEntry.completedAt = now;
+    runEntry.error = "Stopped by user";
+    await atomicWriteJsonFile(runsPath, runsData);
+
+    const tasksData = readJSON<{ tasks: TaskEntry[] }>(tasksPath);
+    if (tasksData) {
+      const task = tasksData.tasks.find((t) => t.id === taskId);
+      if (task && task.kanban === "in-progress") {
+        task.kanban = "not-started";
+        task.updatedAt = now;
+        await atomicWriteJsonFile(tasksPath, tasksData);
+      }
+    }
+
+    return { pid: runEntry.pid };
+  });
+
+  const routeFailure = failure as { body: Record<string, unknown>; status: number } | null;
+  if (routeFailure) {
+    return NextResponse.json(routeFailure.body, { status: routeFailure.status });
+  }
+  if (!stopPlan) {
+    return NextResponse.json({ error: "Could not stop task" }, { status: 500 });
   }
 
-  return NextResponse.json({
-    taskId,
-    killed,
-    status: "stopped",
-  });
+  const killed = await killProcess(stopPlan.pid);
+  return NextResponse.json({ taskId, killed, status: "stopped" });
 }

@@ -7,6 +7,7 @@ import { HealthMonitor } from "./health";
 import { AgentRunner } from "./runner";
 import { Dispatcher } from "./dispatcher";
 import { Scheduler } from "./scheduler";
+import { assertDaemonStartAllowed } from "./start-policy";
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
@@ -111,6 +112,7 @@ async function handleStart(): Promise<void> {
 
   // Load configuration
   const config = loadConfig();
+  assertDaemonStartAllowed(config);
 
   // Security warnings
   if (config.execution.skipPermissions) {

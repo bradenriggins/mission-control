@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 
 // ─── Security Module Tests ──────────────────────────────────────────────────
 
@@ -419,5 +419,133 @@ describe("daemon types", () => {
       timedOut: false,
     };
     expect(result.timedOut).toBe(false);
+  });
+});
+
+
+// ─── Autonomy Policy Tests ──────────────────────────────────────────────────
+
+describe("autonomy policy", () => {
+  const disabledDaemonConfig = {
+    polling: { enabled: false, intervalMinutes: 5 },
+    concurrency: { maxParallelAgents: 3 },
+    schedule: {
+      dailyPlan: { enabled: false, cron: "0 7 * * *", command: "daily-plan" },
+      standup: { enabled: false, cron: "0 9 * * 1-5", command: "standup" },
+      weeklyReview: { enabled: false, cron: "0 17 * * 5", command: "weekly-review" },
+    },
+    execution: {
+      timeoutMinutes: 90,
+      retries: 1,
+      retryDelayMinutes: 5,
+      skipPermissions: false,
+      allowedTools: ["Edit", "Write"],
+      agentTeams: false,
+      claudeBinaryPath: null,
+      maxTaskContinuations: 2,
+    },
+  };
+
+  afterEach(() => {
+    vi.resetModules();
+    vi.restoreAllMocks();
+    vi.doUnmock("@/lib/data");
+    vi.doUnmock("@/lib/owner-guard");
+    vi.doUnmock("child_process");
+  });
+
+  it("disallows daemon polling and schedules in EXPLORATION mode", async () => {
+    const { getDaemonAutonomyViolation } = await import("../src/lib/autonomy-policy");
+    const explorationPolicy = {
+      mode: "EXPLORATION" as const,
+      allowsDaemonDispatch: false,
+      source: "/etc/mission-control/autonomy-mode.conf",
+    };
+
+    expect(
+      getDaemonAutonomyViolation(
+        { ...disabledDaemonConfig, polling: { enabled: true, intervalMinutes: 5 } },
+        explorationPolicy,
+      )?.reasons,
+    ).toContain("polling.enabled");
+
+    expect(
+      getDaemonAutonomyViolation(
+        {
+          ...disabledDaemonConfig,
+          schedule: {
+            ...disabledDaemonConfig.schedule,
+            dailyPlan: { enabled: true, cron: "0 7 * * *", command: "daily-plan" },
+          },
+        },
+        explorationPolicy,
+      )?.reasons,
+    ).toContain("schedule.dailyPlan.enabled");
+
+    expect(
+      getDaemonAutonomyViolation(
+        { ...disabledDaemonConfig, fieldOps: { autoExecute: true } },
+        explorationPolicy,
+      )?.reasons,
+    ).toContain("fieldOps.autoExecute");
+
+    expect(getDaemonAutonomyViolation(disabledDaemonConfig, explorationPolicy)).toBeNull();
+    expect(
+      getDaemonAutonomyViolation(
+        { ...disabledDaemonConfig, polling: { enabled: true, intervalMinutes: 5 } },
+        { ...explorationPolicy, mode: "SUPERVISED", allowsDaemonDispatch: true },
+      ),
+    ).toBeNull();
+  });
+
+  it("rejects config updates that enable polling while mode is EXPLORATION", async () => {
+    const mutateDaemonConfig = vi.fn(async (fn: (config: Record<string, unknown>) => Promise<unknown>) => {
+      return fn(structuredClone(disabledDaemonConfig));
+    });
+    vi.doMock("@/lib/data", () => ({
+      getDaemonConfig: vi.fn(async () => disabledDaemonConfig),
+      mutateDaemonConfig,
+    }));
+    vi.doMock("@/lib/owner-guard", () => ({
+      requireOwner: vi.fn(async () => null),
+    }));
+
+    const { PUT } = await import("../src/app/api/daemon/route");
+    const response = await PUT(new Request("http://mission-control.local/api/daemon", {
+      method: "PUT",
+      body: JSON.stringify({ polling: { enabled: true, intervalMinutes: 5 } }),
+    }));
+    const body = await response.json();
+
+    expect(response.status).toBe(403);
+    expect(body.error).toContain("EXPLORATION");
+    expect(body.reasons).toContain("polling.enabled");
+  });
+
+  it("rejects daemon start when current config would poll in EXPLORATION", async () => {
+    const spawn = vi.fn(() => ({ unref: vi.fn(), pid: 12345 }));
+    vi.doMock("child_process", () => ({ spawn }));
+    vi.doMock("@/lib/data", () => ({
+      getDaemonConfig: vi.fn(async () => ({
+        ...disabledDaemonConfig,
+        polling: { enabled: true, intervalMinutes: 5 },
+      })),
+      mutateDaemonConfig: vi.fn(),
+    }));
+    vi.doMock("@/lib/owner-guard", () => ({
+      requireOwner: vi.fn(async () => null),
+    }));
+
+    const { POST } = await import("../src/app/api/daemon/route");
+    const response = await POST(new Request("http://mission-control.local/api/daemon", {
+      method: "POST",
+      body: JSON.stringify({ action: "start" }),
+    }));
+    const body = await response.json();
+
+    expect(response.status).toBe(409);
+    expect(body.error).toContain("EXPLORATION");
+    expect(body.reasons).toContain("polling.enabled");
+    expect(spawn).not.toHaveBeenCalled();
   });
 });

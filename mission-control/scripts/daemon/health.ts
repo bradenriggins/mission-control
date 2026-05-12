@@ -1,7 +1,8 @@
-import { readFileSync, writeFileSync, existsSync, renameSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
 import { logger } from "./logger";
 import { scrubCredentials } from "./security";
+import { writeJsonAtomicLocked } from "./state-lock";
 import type { AgentSession, SessionHistoryEntry, DaemonStatus, DaemonStats, ClaudeUsage } from "./types";
 
 const DATA_DIR = path.resolve(__dirname, "../../data");
@@ -252,9 +253,7 @@ export class HealthMonitor {
   flush(): void {
     try {
       const status = this.getStatus();
-      const tmp = STATUS_FILE + ".tmp";
-      writeFileSync(tmp, JSON.stringify(status, null, 2), "utf-8");
-      renameSync(tmp, STATUS_FILE);
+      writeJsonAtomicLocked(STATUS_FILE, status);
     } catch (err) {
       logger.error("health", `Failed to write status file: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -277,9 +276,7 @@ export class HealthMonitor {
       nextScheduledRuns: {},
     };
     try {
-      const tmp = STATUS_FILE + ".tmp";
-      writeFileSync(tmp, JSON.stringify(status, null, 2), "utf-8");
-      renameSync(tmp, STATUS_FILE);
+      writeJsonAtomicLocked(STATUS_FILE, status);
     } catch {
       // Best effort
     }

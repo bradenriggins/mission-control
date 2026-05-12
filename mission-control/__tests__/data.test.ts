@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { execFile } from "child_process";
 import { writeFile, readFile } from "fs/promises";
 import path from "path";
+import { promisify } from "util";
 import { backupDataFiles, restoreDataFiles } from "./helpers";
 import {
   getTasks,
@@ -21,6 +23,58 @@ import {
 import type { TasksFile, GoalsFile, ProjectsFile } from "@/lib/types";
 
 const DATA_DIR = path.join(process.cwd(), "data");
+const execFileAsync = promisify(execFile);
+
+function createProcessTask(id: string, title: string): TasksFile["tasks"][number] {
+  return {
+    id,
+    title,
+    description: "Created by cross-process lock test",
+    importance: "important" as const,
+    urgency: "urgent" as const,
+    kanban: "not-started" as const,
+    projectId: null,
+    milestoneId: null,
+    assignedTo: null,
+    collaborators: [],
+    dailyActions: [],
+    subtasks: [],
+    blockedBy: [],
+    estimatedMinutes: null,
+    actualMinutes: null,
+    acceptanceCriteria: [],
+    comments: [],
+    tags: ["test"],
+    notes: "",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    dueDate: null,
+    completedAt: null,
+    deletedAt: null,
+  };
+}
+
+function processMutationScript(task: TasksFile["tasks"][number]): string {
+  return `
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const { mutateTasks } = require("./src/lib/data.ts");
+const task = ${JSON.stringify(task)};
+await mutateTasks(async (data) => {
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  data.tasks.push(task);
+});
+`;
+}
+
+async function mutateTasksInProcess(task: TasksFile["tasks"][number]): Promise<void> {
+  await execFileAsync(process.execPath, ["--import", "tsx", "-e", processMutationScript(task)], {
+    cwd: process.cwd(),
+    env: process.env,
+    maxBuffer: 1024 * 1024,
+  });
+}
 
 let backups: Record<string, string>;
 
@@ -353,6 +407,25 @@ describe("withTasks (mutex-protected read-modify-write)", () => {
       return data.tasks.length;
     });
     expect(typeof result).toBe("number");
+  });
+
+  it("serializes read-modify-write mutations across Node processes", async () => {
+    const original = await getTasks();
+    const suffix = Date.now();
+    const task1 = createProcessTask(`task_process_1_${suffix}`, "Process task 1");
+    const task2 = createProcessTask(`task_process_2_${suffix}`, "Process task 2");
+
+    await saveTasks({ tasks: [] });
+
+    try {
+      await Promise.all([mutateTasksInProcess(task1), mutateTasksInProcess(task2)]);
+
+      const final = await getTasks();
+      const ids = final.tasks.map((task) => task.id).sort();
+      expect(ids).toEqual([task1.id, task2.id].sort());
+    } finally {
+      await saveTasks(original);
+    }
   });
 });
 

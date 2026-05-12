@@ -109,6 +109,7 @@ export default function CommandCenterPage() {
   const unreadMessages = data?.messages ?? [];
   const pendingDecisions = data?.decisions ?? [];
   const recentEvents = data?.recentActivity ?? [];
+  const outcomes = data?.outcomes ?? [];
   const stats = data?.stats;
 
   const longTermGoals = goals.filter((g) => g.type === "long-term");
@@ -481,6 +482,27 @@ export default function CommandCenterPage() {
           <span className="text-muted-foreground">to process</span>
         </Link>
       </div>
+
+      {outcomes.length > 0 && (
+        <div role="region" aria-label="Outcome health" className="flex flex-wrap items-center gap-2 text-xs">
+          {outcomes.map((metric) => (
+            <div
+              key={metric.id}
+              className={cn(
+                "flex items-center gap-2 rounded-md border px-2.5 py-1.5",
+                metric.tone === "good" && "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300",
+                metric.tone === "warn" && "border-amber-500/30 bg-amber-500/5 text-amber-700 dark:text-amber-300",
+                metric.tone === "danger" && "border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-300",
+                metric.tone === "neutral" && "border-border bg-muted/30 text-muted-foreground",
+              )}
+              title={metric.detail}
+            >
+              <span className="font-medium">{metric.label}</span>
+              <span className="font-semibold tabular-nums">{metric.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Attention Required */}
       {attentionItems.length > 0 && (

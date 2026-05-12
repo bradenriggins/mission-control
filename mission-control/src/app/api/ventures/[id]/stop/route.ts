@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
+import { atomicWriteJsonFile, withDataWriteLock } from "@/lib/data";
 
 const DATA_DIR = path.resolve(process.cwd(), "data");
 
@@ -11,10 +12,6 @@ function readJSON<T>(file: string): T | null {
   } catch {
     return null;
   }
-}
-
-function writeJSON(file: string, data: unknown): void {
-  writeFileSync(file, JSON.stringify(data, null, 2), "utf-8");
 }
 
 interface RunEntry {
@@ -41,13 +38,14 @@ interface TaskEntry {
   updatedAt: string;
 }
 
-/**
- * Kill a process tree. Uses tree-kill if available, falls back to process.kill.
- */
+interface StopPlan {
+  missionId: string;
+  runs: Array<{ taskId: string; pid: number }>;
+}
+
 async function killProcess(pid: number): Promise<boolean> {
   if (pid <= 0) return false;
   try {
-    // Dynamic import of tree-kill (available in the project)
     const treeKill = (await import("tree-kill")).default;
     return new Promise((resolve) => {
       treeKill(pid, "SIGTERM", (err?: Error) => {
@@ -55,7 +53,6 @@ async function killProcess(pid: number): Promise<boolean> {
       });
     });
   } catch {
-    // Fallback to process.kill
     try {
       process.kill(pid, "SIGTERM");
       return true;
@@ -65,78 +62,85 @@ async function killProcess(pid: number): Promise<boolean> {
   }
 }
 
-// ─── POST: Stop a running mission for a project ─────────────────────────────
-
 export async function POST(
   _request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   const { id: projectId } = await params;
   const now = new Date().toISOString();
-
-  // 1. Find running mission for this project
   const missionsPath = path.join(DATA_DIR, "missions.json");
-  const missionsData = readJSON<{ missions: MissionEntry[] }>(missionsPath);
-  if (!missionsData) {
-    return NextResponse.json({ error: "No missions data" }, { status: 404 });
-  }
-
-  const mission = missionsData.missions.find(
-    (m) => m.projectId === projectId && (m.status === "running" || m.status === "stalled")
-  );
-  if (!mission) {
-    return NextResponse.json(
-      { error: "No running mission for this project" },
-      { status: 404 }
-    );
-  }
-
-  // 2. Find all running tasks for this project/mission
   const runsPath = path.join(DATA_DIR, "active-runs.json");
-  const runsData = readJSON<{ runs: RunEntry[] }>(runsPath) ?? { runs: [] };
-  const runningRuns = runsData.runs.filter(
-    (r) =>
-      r.status === "running" &&
-      (r.projectId === projectId || r.missionId === mission.id)
-  );
+  const tasksPath = path.join(DATA_DIR, "tasks.json");
 
-  // 3. Kill each running process
+  let failure: { body: Record<string, unknown>; status: number } | null = null;
+  const plan = await withDataWriteLock(runsPath, async (): Promise<StopPlan | null> => {
+    const missionsData = readJSON<{ missions: MissionEntry[] }>(missionsPath);
+    if (!missionsData) {
+      failure = { body: { error: "No missions data" }, status: 404 };
+      return null;
+    }
+
+    const mission = missionsData.missions.find(
+      (m) => m.projectId === projectId && (m.status === "running" || m.status === "stalled")
+    );
+    if (!mission) {
+      failure = { body: { error: "No running mission for this project" }, status: 404 };
+      return null;
+    }
+
+    const runsData = readJSON<{ runs: RunEntry[] }>(runsPath) ?? { runs: [] };
+    const runningRuns = runsData.runs.filter(
+      (r) =>
+        r.status === "running" &&
+        (r.projectId === projectId || r.missionId === mission.id)
+    );
+
+    for (const run of runningRuns) {
+      run.status = "stopped";
+      run.completedAt = now;
+      run.error = "Stopped by user";
+    }
+    await atomicWriteJsonFile(runsPath, runsData);
+
+    mission.status = "stopped";
+    mission.stoppedAt = now;
+    await atomicWriteJsonFile(missionsPath, missionsData);
+
+    const tasksData = readJSON<{ tasks: TaskEntry[] }>(tasksPath);
+    if (tasksData) {
+      const stoppedTaskIds = new Set(runningRuns.map((r) => r.taskId));
+      for (const task of tasksData.tasks) {
+        if (stoppedTaskIds.has(task.id) && task.kanban === "in-progress") {
+          task.kanban = "not-started";
+          task.updatedAt = now;
+        }
+      }
+      await atomicWriteJsonFile(tasksPath, tasksData);
+    }
+
+    return {
+      missionId: mission.id,
+      runs: runningRuns.map((r) => ({ taskId: r.taskId, pid: r.pid })),
+    };
+  });
+
+  const routeFailure = failure as { body: Record<string, unknown>; status: number } | null;
+  if (routeFailure) {
+    return NextResponse.json(routeFailure.body, { status: routeFailure.status });
+  }
+  if (!plan) {
+    return NextResponse.json({ error: "Could not stop mission" }, { status: 500 });
+  }
+
   const killed: string[] = [];
-  for (const run of runningRuns) {
+  for (const run of plan.runs) {
     const success = await killProcess(run.pid);
     if (success) killed.push(run.taskId);
-
-    // Update run entry
-    run.status = "stopped";
-    run.completedAt = now;
-    run.error = "Stopped by user";
-  }
-
-  // 4. Write updated active-runs.json
-  writeJSON(runsPath, runsData);
-
-  // 5. Update mission status
-  mission.status = "stopped";
-  mission.stoppedAt = now;
-  writeJSON(missionsPath, missionsData);
-
-  // 6. Revert in-progress tasks back to not-started (for clean restart)
-  const tasksPath = path.join(DATA_DIR, "tasks.json");
-  const tasksData = readJSON<{ tasks: TaskEntry[] }>(tasksPath);
-  if (tasksData) {
-    const stoppedTaskIds = new Set(runningRuns.map((r) => r.taskId));
-    for (const task of tasksData.tasks) {
-      if (stoppedTaskIds.has(task.id) && task.kanban === "in-progress") {
-        task.kanban = "not-started";
-        task.updatedAt = now;
-      }
-    }
-    writeJSON(tasksPath, tasksData);
   }
 
   return NextResponse.json({
-    missionId: mission.id,
+    missionId: plan.missionId,
     killed: killed.length,
-    tasksStopped: runningRuns.length,
+    tasksStopped: plan.runs.length,
   });
 }

@@ -1,7 +1,24 @@
 import { NextResponse } from "next/server";
+import { readFile } from "fs/promises";
 import { getTasks, getGoals, getProjects, getBrainDump, getInbox, getDecisions, getActivityLog, getAgents } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
+
+async function readDetectorCount(): Promise<number | null> {
+  try {
+    const raw = await readFile("/opt/chcp-team-agent-kit/state/monitor-omniscience/detectors/manifest.json", "utf-8");
+    const data = JSON.parse(raw) as { detectors?: unknown[] };
+    return Array.isArray(data.detectors) ? data.detectors.length : null;
+  } catch {
+    return null;
+  }
+}
+
+function outcomeTone(bad: boolean, warn: boolean): "good" | "warn" | "danger" | "neutral" {
+  if (bad) return "danger";
+  if (warn) return "warn";
+  return "good";
+}
 
 export async function GET() {
   // Read all data files in parallel (reads are safe, no locking needed)
@@ -55,6 +72,53 @@ export async function GET() {
   );
   const unreadReports = messages.filter((m) => m.status === "unread" && m.type === "report");
 
+  // Outcome metrics: viability signals, not generic productivity counters.
+  const reliabilityOpen = tasks.filter((t) => t.projectId === "proj_yS_3Vqa0qHj7" && t.kanban !== "done");
+  const reliabilityActive = reliabilityOpen.filter((t) => t.kanban === "in-progress");
+  const privacyOpen = tasks.filter((t) => t.projectId === "proj_s4ut0lIHhOdY" && t.kanban !== "done");
+  const emergencyPrivacyOpen = privacyOpen.filter((t) => /pii|ferpa|stop-ship|emergency/i.test(`${t.title} ${t.description ?? ""}`));
+  const detectorCount = await readDetectorCount();
+  const detectorTarget = 16;
+  const p0Open = tasks.filter((t) => t.importance === "important" && t.urgency === "urgent" && t.kanban !== "done");
+  const adoptionOpen = tasks.filter((t) => t.assignedTo === "team-success-engineer" && t.kanban !== "done");
+  const outcomes = [
+    {
+      id: "privacy",
+      label: "Privacy Gate",
+      value: emergencyPrivacyOpen.length > 0 ? `${emergencyPrivacyOpen.length} stop-ship` : `${privacyOpen.length} open`,
+      detail: emergencyPrivacyOpen.length > 0 ? "FERPA/PII closure is still gating autonomy" : "No emergency privacy task open",
+      tone: outcomeTone(emergencyPrivacyOpen.length > 0, privacyOpen.length > 0),
+    },
+    {
+      id: "reliability",
+      label: "Reliability",
+      value: `${reliabilityActive.length}/${reliabilityOpen.length}`,
+      detail: "active/open V2 reliability tasks",
+      tone: outcomeTone(false, reliabilityOpen.length > reliabilityActive.length),
+    },
+    {
+      id: "detectors",
+      label: "Detectors",
+      value: detectorCount == null ? "unknown" : `${detectorCount}/${detectorTarget}`,
+      detail: "Monitor Omniscience known-failure coverage",
+      tone: detectorCount == null ? "neutral" : outcomeTone(detectorCount < detectorTarget, false),
+    },
+    {
+      id: "queue",
+      label: "Needs Braden",
+      value: `${unreadMessages.length} unread · ${pendingDecisions.length} decisions`,
+      detail: p0Open.length > 0 ? `${p0Open.length} urgent/important task${p0Open.length === 1 ? "" : "s"} open` : "No urgent/important task open",
+      tone: outcomeTone(p0Open.length > 0, unreadMessages.length > 3 || pendingDecisions.length > 5),
+    },
+    {
+      id: "adoption",
+      label: "Adoption",
+      value: `${adoptionOpen.length} open`,
+      detail: "team-success tasks tied to daily-driver adoption",
+      tone: outcomeTone(false, adoptionOpen.length > 0),
+    },
+  ];
+
   return NextResponse.json(
     {
       stats: {
@@ -72,6 +136,7 @@ export async function GET() {
         unreadReports: unreadReports.length,
         doQuadrantNotStarted: doQuadrantMyTasks.length,
       },
+      outcomes,
       eisenhowerCounts,
       unreadMessages: unreadMessages.slice(0, 5),
       pendingDecisionsList: pendingDecisions.slice(0, 5),

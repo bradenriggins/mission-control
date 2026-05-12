@@ -16,7 +16,7 @@
  *   9. Prunes completed runs older than 1 hour
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { execSync, spawn } from "child_process";
 import path from "path";
 import { AgentRunner } from "./runner";
@@ -25,6 +25,7 @@ import { buildTaskPrompt, getTask, isTaskUnblocked, hasPendingDecision } from ".
 import { loadConfig } from "./config";
 import { resolveProjectCwd, runPostRunVerification, runPreSpawnCheck } from "./gates";
 import { logger } from "./logger";
+import { withDataWriteLock, writeJsonAtomicLocked } from "./state-lock";
 import type { ProjectRun, ProjectRunsFile } from "./types";
 
 // ─── Paths ──────────────────────────────────────────────────────────────────
@@ -38,13 +39,10 @@ const MISSIONS_FILE = path.join(DATA_DIR, "missions.json");
 const DECISIONS_FILE = path.join(DATA_DIR, "decisions.json");
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 
-// A6-HIGH-3: Atomic JSON writes. write-to-tmp + renameSync is atomic on POSIX,
-// so a kill -9 or OOM during write cannot leave a half-written file.
-import { renameSync, mkdirSync } from "fs";
+// A6-HIGH-3: Use the shared daemon/web data write lock plus atomic rename,
+// so concurrent daemon and web writes cannot clobber each other.
 function writeJsonAtomic(filepath: string, data: unknown): void {
-  const tmpPath = filepath + ".tmp." + process.pid + "." + Date.now();
-  writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
-  renameSync(tmpPath, filepath);
+  writeJsonAtomicLocked(filepath, data);
 }
 
 
@@ -168,99 +166,101 @@ function extractSummary(stdout: string): string {
  * Each step is wrapped in its own try/catch — if one fails, others still execute.
  */
 function handleTaskCompletion(taskId: string, agentId: string, stdout: string): void {
-  const now = new Date().toISOString();
-  const summary = extractSummary(stdout);
+  withDataWriteLock(TASKS_FILE, () => {
+    const now = new Date().toISOString();
+    const summary = extractSummary(stdout);
 
-  // 1. Mark task as "done" (idempotent — only if not already done)
-  try {
-    const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
-    const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-    const task = tasksData.tasks.find((t) => t.id === taskId);
-    if (task && task.kanban !== "done") {
-      task.kanban = "done";
-      task.completedAt = now;
-      task.updatedAt = now;
-      writeJsonAtomic(TASKS_FILE, tasksData);
-      logger.info("run-task", `Marked task ${taskId} as done`);
-    }
-  } catch (err) {
-    logger.error("run-task", `Failed to mark task ${taskId} as done: ${err instanceof Error ? err.message : String(err)}`);
-  }
-
-  // 2. Post inbox message (report from agent to "me")
-  try {
-    const inboxRaw = existsSync(INBOX_FILE)
-      ? readFileSync(INBOX_FILE, "utf-8")
-      : '{"messages":[]}';
-    const inboxData = JSON.parse(inboxRaw) as { messages: Array<Record<string, unknown>> };
-
-    // Fetch task title for the subject line
-    let taskTitle = taskId;
+    // 1. Mark task as "done" (idempotent — only if not already done)
     try {
       const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
       const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
       const task = tasksData.tasks.find((t) => t.id === taskId);
-      if (task && typeof task.title === "string") {
-        taskTitle = task.title;
+      if (task && task.kanban !== "done") {
+        task.kanban = "done";
+        task.completedAt = now;
+        task.updatedAt = now;
+        writeJsonAtomic(TASKS_FILE, tasksData);
+        logger.info("run-task", `Marked task ${taskId} as done`);
       }
-    } catch {
-      // Use taskId as fallback
+    } catch (err) {
+      logger.error("run-task", `Failed to mark task ${taskId} as done: ${err instanceof Error ? err.message : String(err)}`);
     }
 
-    inboxData.messages.push({
-      id: `msg_${Date.now()}`,
-      from: agentId,
-      to: "me",
-      type: "report",
-      taskId,
-      subject: `Completed: ${taskTitle}`,
-      body: summary,
-      status: "unread",
-      createdAt: now,
-      readAt: null,
-    });
+    // 2. Post inbox message (report from agent to "me")
+    try {
+      const inboxRaw = existsSync(INBOX_FILE)
+        ? readFileSync(INBOX_FILE, "utf-8")
+        : '{"messages":[]}';
+      const inboxData = JSON.parse(inboxRaw) as { messages: Array<Record<string, unknown>> };
 
-    writeJsonAtomic(INBOX_FILE, inboxData);
-    logger.info("run-task", `Posted completion report for task ${taskId}`);
-  } catch (err) {
-    logger.error("run-task", `Failed to post inbox message for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
-  }
+      // Fetch task title for the subject line
+      let taskTitle = taskId;
+      try {
+        const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+        const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+        const task = tasksData.tasks.find((t) => t.id === taskId);
+        if (task && typeof task.title === "string") {
+          taskTitle = task.title;
+        }
+      } catch {
+        // Use taskId as fallback
+      }
 
-  // 3. Log activity event
-  try {
-    const logRaw = existsSync(ACTIVITY_LOG_FILE)
-      ? readFileSync(ACTIVITY_LOG_FILE, "utf-8")
-      : '{"events":[]}';
-    const logData = JSON.parse(logRaw) as { events: Array<Record<string, unknown>> };
+      inboxData.messages.push({
+        id: `msg_${Date.now()}`,
+        from: agentId,
+        to: "me",
+        type: "report",
+        taskId,
+        subject: `Completed: ${taskTitle}`,
+        body: summary,
+        status: "unread",
+        createdAt: now,
+        readAt: null,
+      });
 
-    logData.events.push({
-      id: `evt_${Date.now()}`,
-      type: "task_completed",
-      actor: agentId,
-      taskId,
-      summary: `Completed task: ${taskId}`,
-      details: summary,
-      timestamp: now,
-    });
+      writeJsonAtomic(INBOX_FILE, inboxData);
+      logger.info("run-task", `Posted completion report for task ${taskId}`);
+    } catch (err) {
+      logger.error("run-task", `Failed to post inbox message for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
-    writeJsonAtomic(ACTIVITY_LOG_FILE, logData);
-    logger.info("run-task", `Logged task_completed event for task ${taskId}`);
-  } catch (err) {
-    logger.error("run-task", `Failed to log activity for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
-  }
+    // 3. Log activity event
+    try {
+      const logRaw = existsSync(ACTIVITY_LOG_FILE)
+        ? readFileSync(ACTIVITY_LOG_FILE, "utf-8")
+        : '{"events":[]}';
+      const logData = JSON.parse(logRaw) as { events: Array<Record<string, unknown>> };
 
-  // 4. Regenerate ai-context.md
-  try {
-    const missionControlDir = path.resolve(__dirname, "../..");
-    execSync("npx tsx scripts/generate-context.ts", {
-      cwd: missionControlDir,
-      timeout: 30_000,
-      stdio: "ignore",
-    });
-    logger.info("run-task", `Regenerated ai-context.md after task ${taskId}`);
-  } catch (err) {
-    logger.error("run-task", `Failed to regenerate ai-context.md: ${err instanceof Error ? err.message : String(err)}`);
-  }
+      logData.events.push({
+        id: `evt_${Date.now()}`,
+        type: "task_completed",
+        actor: agentId,
+        taskId,
+        summary: `Completed task: ${taskId}`,
+        details: summary,
+        timestamp: now,
+      });
+
+      writeJsonAtomic(ACTIVITY_LOG_FILE, logData);
+      logger.info("run-task", `Logged task_completed event for task ${taskId}`);
+    } catch (err) {
+      logger.error("run-task", `Failed to log activity for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+
+    // 4. Regenerate ai-context.md
+    try {
+      const missionControlDir = path.resolve(__dirname, "../..");
+      execSync("npx tsx scripts/generate-context.ts", {
+        cwd: missionControlDir,
+        timeout: 30_000,
+        stdio: "ignore",
+      });
+      logger.info("run-task", `Regenerated ai-context.md after task ${taskId}`);
+    } catch (err) {
+      logger.error("run-task", `Failed to regenerate ai-context.md: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 }
 
 /**
@@ -268,73 +268,75 @@ function handleTaskCompletion(taskId: string, agentId: string, stdout: string): 
  * Called when all continuation attempts are exhausted and the task still failed.
  */
 function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, continuationIndex: number): void {
-  const now = new Date().toISOString();
+  withDataWriteLock(ACTIVITY_LOG_FILE, () => {
+    const now = new Date().toISOString();
 
-  // 1. Log activity event
-  try {
-    const logRaw = existsSync(ACTIVITY_LOG_FILE)
-      ? readFileSync(ACTIVITY_LOG_FILE, "utf-8")
-      : '{"events":[]}';
-    const logData = JSON.parse(logRaw) as { events: Array<Record<string, unknown>> };
-
-    // Get task title
-    let taskTitle = taskId;
+    // 1. Log activity event
     try {
-      const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
-      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-      const task = tasksData.tasks.find((t) => t.id === taskId);
-      if (task && typeof task.title === "string") taskTitle = task.title;
-    } catch { /* use taskId */ }
+      const logRaw = existsSync(ACTIVITY_LOG_FILE)
+        ? readFileSync(ACTIVITY_LOG_FILE, "utf-8")
+        : '{"events":[]}';
+      const logData = JSON.parse(logRaw) as { events: Array<Record<string, unknown>> };
 
-    logData.events.push({
-      id: `evt_${Date.now()}`,
-      type: "task_failed",
-      actor: agentId,
-      taskId,
-      summary: `Task failed: ${taskTitle}`,
-      details: `Agent "${agentId}" failed after ${continuationIndex + 1} session(s). Error: ${errorMsg.slice(0, 300)}`,
-      timestamp: now,
-    });
+      // Get task title
+      let taskTitle = taskId;
+      try {
+        const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+        const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+        const task = tasksData.tasks.find((t) => t.id === taskId);
+        if (task && typeof task.title === "string") taskTitle = task.title;
+      } catch { /* use taskId */ }
 
-    writeJsonAtomic(ACTIVITY_LOG_FILE, logData);
-    logger.info("run-task", `Logged task_failed event for task ${taskId}`);
-  } catch (err) {
-    logger.error("run-task", `Failed to log task_failed activity for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
-  }
+      logData.events.push({
+        id: `evt_${Date.now()}`,
+        type: "task_failed",
+        actor: agentId,
+        taskId,
+        summary: `Task failed: ${taskTitle}`,
+        details: `Agent "${agentId}" failed after ${continuationIndex + 1} session(s). Error: ${errorMsg.slice(0, 300)}`,
+        timestamp: now,
+      });
 
-  // 2. Post failure report to inbox
-  try {
-    const inboxRaw = existsSync(INBOX_FILE)
-      ? readFileSync(INBOX_FILE, "utf-8")
-      : '{"messages":[]}';
-    const inboxData = JSON.parse(inboxRaw) as { messages: Array<Record<string, unknown>> };
+      writeJsonAtomic(ACTIVITY_LOG_FILE, logData);
+      logger.info("run-task", `Logged task_failed event for task ${taskId}`);
+    } catch (err) {
+      logger.error("run-task", `Failed to log task_failed activity for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
 
-    let taskTitle = taskId;
+    // 2. Post failure report to inbox
     try {
-      const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
-      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-      const task = tasksData.tasks.find((t) => t.id === taskId);
-      if (task && typeof task.title === "string") taskTitle = task.title;
-    } catch { /* use taskId */ }
+      const inboxRaw = existsSync(INBOX_FILE)
+        ? readFileSync(INBOX_FILE, "utf-8")
+        : '{"messages":[]}';
+      const inboxData = JSON.parse(inboxRaw) as { messages: Array<Record<string, unknown>> };
 
-    inboxData.messages.push({
-      id: `msg_${Date.now()}`,
-      from: agentId,
-      to: "me",
-      type: "report",
-      taskId,
-      subject: `Failed: ${taskTitle}`,
-      body: `Task execution failed after ${continuationIndex + 1} session(s).\n\nError: ${errorMsg.slice(0, 500)}`,
-      status: "unread",
-      createdAt: now,
-      readAt: null,
-    });
+      let taskTitle = taskId;
+      try {
+        const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+        const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+        const task = tasksData.tasks.find((t) => t.id === taskId);
+        if (task && typeof task.title === "string") taskTitle = task.title;
+      } catch { /* use taskId */ }
 
-    writeJsonAtomic(INBOX_FILE, inboxData);
-    logger.info("run-task", `Posted failure report for task ${taskId}`);
-  } catch (err) {
-    logger.error("run-task", `Failed to post failure inbox message for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
-  }
+      inboxData.messages.push({
+        id: `msg_${Date.now()}`,
+        from: agentId,
+        to: "me",
+        type: "report",
+        taskId,
+        subject: `Failed: ${taskTitle}`,
+        body: `Task execution failed after ${continuationIndex + 1} session(s).\n\nError: ${errorMsg.slice(0, 500)}`,
+        status: "unread",
+        createdAt: now,
+        readAt: null,
+      });
+
+      writeJsonAtomic(INBOX_FILE, inboxData);
+      logger.info("run-task", `Posted failure report for task ${taskId}`);
+    } catch (err) {
+      logger.error("run-task", `Failed to post failure inbox message for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 }
 
 /**
@@ -342,27 +344,29 @@ function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, co
  * Used between continuation sessions so the next session knows what was done.
  */
 function appendTaskProgress(taskId: string, sessionIndex: number, summary: string): void {
-  try {
-    const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
-    const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-    const task = tasksData.tasks.find((t) => t.id === taskId);
-    if (!task) return;
+  withDataWriteLock(TASKS_FILE, () => {
+    try {
+      const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+      const task = tasksData.tasks.find((t) => t.id === taskId);
+      if (!task) return;
 
-    const timestamp = new Date().toISOString().slice(0, 19).replace("T", " ");
-    const progressNote = `[${timestamp}] Session ${sessionIndex + 1}: ${summary.slice(0, 300)}`;
+      const timestamp = new Date().toISOString().slice(0, 19).replace("T", " ");
+      const progressNote = `[${timestamp}] Session ${sessionIndex + 1}: ${summary.slice(0, 300)}`;
 
-    // Append to notes
-    const existingNotes = typeof task.notes === "string" ? task.notes : "";
-    task.notes = existingNotes
-      ? `${existingNotes}\n\n${progressNote}`
-      : progressNote;
-    task.updatedAt = new Date().toISOString();
+      // Append to notes
+      const existingNotes = typeof task.notes === "string" ? task.notes : "";
+      task.notes = existingNotes
+        ? `${existingNotes}\n\n${progressNote}`
+        : progressNote;
+      task.updatedAt = new Date().toISOString();
 
-    writeJsonAtomic(TASKS_FILE, tasksData);
-    logger.info("run-task", `Appended progress note to task ${taskId} (session ${sessionIndex + 1})`);
-  } catch (err) {
-    logger.error("run-task", `Failed to append progress to task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
-  }
+      writeJsonAtomic(TASKS_FILE, tasksData);
+      logger.info("run-task", `Appended progress note to task ${taskId} (session ${sessionIndex + 1})`);
+    } catch (err) {
+      logger.error("run-task", `Failed to append progress to task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
 }
 
 /**
@@ -435,76 +439,78 @@ const MAX_LOOP_ATTEMPTS = 3; // After this many failures, create a decision poin
  * Post a mission completion/stalled report to inbox.json.
  */
 function postProjectRunReport(mission: ProjectRun): void {
-  try {
-    const inboxRaw = existsSync(INBOX_FILE)
-      ? readFileSync(INBOX_FILE, "utf-8")
-      : '{"messages":[]}';
-    const inboxData = JSON.parse(inboxRaw) as { messages: Array<Record<string, unknown>> };
+  withDataWriteLock(INBOX_FILE, () => {
+    try {
+      const inboxRaw = existsSync(INBOX_FILE)
+        ? readFileSync(INBOX_FILE, "utf-8")
+        : '{"messages":[]}';
+      const inboxData = JSON.parse(inboxRaw) as { messages: Array<Record<string, unknown>> };
 
-    const isComplete = mission.status === "completed";
-    const subject = isComplete
-      ? `Mission complete: ${mission.completedTasks}/${mission.totalTasks} tasks done`
-      : `Mission stalled: ${mission.completedTasks}/${mission.totalTasks} tasks done, ${mission.totalTasks - mission.completedTasks - mission.failedTasks} remaining`;
+      const isComplete = mission.status === "completed";
+      const subject = isComplete
+        ? `Mission complete: ${mission.completedTasks}/${mission.totalTasks} tasks done`
+        : `Mission stalled: ${mission.completedTasks}/${mission.totalTasks} tasks done, ${mission.totalTasks - mission.completedTasks - mission.failedTasks} remaining`;
 
-    // Build summary body
-    const lines: string[] = [];
-    if (isComplete) {
-      lines.push(`All ${mission.completedTasks} tasks in this mission have been completed successfully.`);
-    } else {
-      lines.push(`The mission has stalled with ${mission.totalTasks - mission.completedTasks - mission.failedTasks} task(s) remaining that cannot be dispatched.`);
-    }
+      // Build summary body
+      const lines: string[] = [];
+      if (isComplete) {
+        lines.push(`All ${mission.completedTasks} tasks in this mission have been completed successfully.`);
+      } else {
+        lines.push(`The mission has stalled with ${mission.totalTasks - mission.completedTasks - mission.failedTasks} task(s) remaining that cannot be dispatched.`);
+      }
 
-    if (mission.failedTasks > 0) {
-      lines.push(`\n${mission.failedTasks} task(s) failed during execution.`);
-    }
+      if (mission.failedTasks > 0) {
+        lines.push(`\n${mission.failedTasks} task(s) failed during execution.`);
+      }
 
-    // List completed tasks with file locations
-    const completed = mission.taskHistory.filter(e => e.status === "completed");
-    if (completed.length > 0) {
-      lines.push("\n**Completed tasks:**");
-      for (const entry of completed) {
-        lines.push(`- ${entry.taskTitle} (${entry.agentId})`);
-        // Extract file paths from summary
-        const filePaths = entry.summary.match(/(?:research|projects|docs|output)\/[\w\-/.]+\.\w+/g);
-        if (filePaths) {
-          for (const fp of [...new Set(filePaths)].slice(0, 3)) {
-            lines.push(`  → ${fp}`);
+      // List completed tasks with file locations
+      const completed = mission.taskHistory.filter(e => e.status === "completed");
+      if (completed.length > 0) {
+        lines.push("\n**Completed tasks:**");
+        for (const entry of completed) {
+          lines.push(`- ${entry.taskTitle} (${entry.agentId})`);
+          // Extract file paths from summary
+          const filePaths = entry.summary.match(/(?:research|projects|docs|output)\/[\w\-/.]+\.\w+/g);
+          if (filePaths) {
+            for (const fp of [...new Set(filePaths)].slice(0, 3)) {
+              lines.push(`  → ${fp}`);
+            }
           }
         }
       }
-    }
 
-    // List failed tasks
-    const failed = mission.taskHistory.filter(e => e.status !== "completed");
-    if (failed.length > 0) {
-      lines.push("\n**Failed tasks:**");
-      for (const entry of failed) {
-        lines.push(`- ${entry.taskTitle} (${entry.status}, attempt ${entry.attempt})`);
+      // List failed tasks
+      const failed = mission.taskHistory.filter(e => e.status !== "completed");
+      if (failed.length > 0) {
+        lines.push("\n**Failed tasks:**");
+        for (const entry of failed) {
+          lines.push(`- ${entry.taskTitle} (${entry.status}, attempt ${entry.attempt})`);
+        }
       }
+
+      if (!isComplete) {
+        lines.push("\nPlease check the Status Board for any remaining tasks. Some may need your input on the Decisions page.");
+      }
+
+      inboxData.messages.push({
+        id: `msg_${Date.now()}`,
+        from: "system",
+        to: "me",
+        type: "report",
+        taskId: null,
+        subject,
+        body: lines.join("\n"),
+        status: "unread",
+        createdAt: new Date().toISOString(),
+        readAt: null,
+      });
+
+      writeJsonAtomic(INBOX_FILE, inboxData);
+      logger.info("run-task", `Posted mission ${isComplete ? "completion" : "stalled"} report to inbox`);
+    } catch (err) {
+      logger.error("run-task", `Failed to post mission report: ${err instanceof Error ? err.message : String(err)}`);
     }
-
-    if (!isComplete) {
-      lines.push("\nPlease check the Status Board for any remaining tasks. Some may need your input on the Decisions page.");
-    }
-
-    inboxData.messages.push({
-      id: `msg_${Date.now()}`,
-      from: "system",
-      to: "me",
-      type: "report",
-      taskId: null,
-      subject,
-      body: lines.join("\n"),
-      status: "unread",
-      createdAt: new Date().toISOString(),
-      readAt: null,
-    });
-
-    writeJsonAtomic(INBOX_FILE, inboxData);
-    logger.info("run-task", `Posted mission ${isComplete ? "completion" : "stalled"} report to inbox`);
-  } catch (err) {
-    logger.error("run-task", `Failed to post mission report: ${err instanceof Error ? err.message : String(err)}`);
-  }
+  });
 }
 
 /**
@@ -547,58 +553,60 @@ function checkLoopAndEscalate(
   agentId: string,
   errorMsg: string
 ): void {
-  const attempts = mission.loopDetection.taskAttempts[taskId] ?? 0;
+  withDataWriteLock(DECISIONS_FILE, () => {
+    const attempts = mission.loopDetection.taskAttempts[taskId] ?? 0;
 
-  // Track error messages for pattern detection
-  if (!mission.loopDetection.taskErrors[taskId]) {
-    mission.loopDetection.taskErrors[taskId] = [];
-  }
-  mission.loopDetection.taskErrors[taskId].push(errorMsg.slice(0, 200));
-  // Keep last 5 errors
-  if (mission.loopDetection.taskErrors[taskId].length > 5) {
-    mission.loopDetection.taskErrors[taskId] = mission.loopDetection.taskErrors[taskId].slice(-5);
-  }
-
-  // After MAX_LOOP_ATTEMPTS failures, create a decision point
-  if (attempts >= MAX_LOOP_ATTEMPTS) {
-    try {
-      const decisionsRaw = existsSync(DECISIONS_FILE)
-        ? readFileSync(DECISIONS_FILE, "utf-8")
-        : '{"decisions":[]}';
-      const decisions = JSON.parse(decisionsRaw) as { decisions: Array<Record<string, unknown>> };
-
-      // Don't create duplicate decisions
-      const existing = decisions.decisions.find(
-        (d) => d.taskId === taskId && d.status === "pending"
-      );
-      if (existing) return;
-
-      const recentErrors = mission.loopDetection.taskErrors[taskId] ?? [];
-      const lastError = recentErrors.length > 0 ? recentErrors[recentErrors.length - 1] : "Unknown error";
-
-      decisions.decisions.push({
-        id: `dec_${Date.now()}`,
-        requestedBy: agentId,
-        taskId,
-        question: `Task "${taskTitle}" has failed ${attempts} time${attempts !== 1 ? "s" : ""}. How should I proceed?`,
-        options: [
-          "Retry with a different approach",
-          "Skip this task and continue mission",
-          "Stop the entire mission",
-        ],
-        context: `Last error: ${lastError}\n\nAttempt history: ${attempts} attempts. The agent "${agentId}" has been unable to complete this task.`,
-        status: "pending",
-        answer: null,
-        answeredAt: null,
-        createdAt: new Date().toISOString(),
-      });
-
-      writeJsonAtomic(DECISIONS_FILE, decisions);
-      logger.warn("run-task", `Loop detected for task ${taskId} (${attempts} attempts). Decision created.`);
-    } catch (err) {
-      logger.error("run-task", `Failed to create loop decision for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    // Track error messages for pattern detection
+    if (!mission.loopDetection.taskErrors[taskId]) {
+      mission.loopDetection.taskErrors[taskId] = [];
     }
-  }
+    mission.loopDetection.taskErrors[taskId].push(errorMsg.slice(0, 200));
+    // Keep last 5 errors
+    if (mission.loopDetection.taskErrors[taskId].length > 5) {
+      mission.loopDetection.taskErrors[taskId] = mission.loopDetection.taskErrors[taskId].slice(-5);
+    }
+
+    // After MAX_LOOP_ATTEMPTS failures, create a decision point
+    if (attempts >= MAX_LOOP_ATTEMPTS) {
+      try {
+        const decisionsRaw = existsSync(DECISIONS_FILE)
+          ? readFileSync(DECISIONS_FILE, "utf-8")
+          : '{"decisions":[]}';
+        const decisions = JSON.parse(decisionsRaw) as { decisions: Array<Record<string, unknown>> };
+
+        // Don't create duplicate decisions
+        const existing = decisions.decisions.find(
+          (d) => d.taskId === taskId && d.status === "pending"
+        );
+        if (existing) return;
+
+        const recentErrors = mission.loopDetection.taskErrors[taskId] ?? [];
+        const lastError = recentErrors.length > 0 ? recentErrors[recentErrors.length - 1] : "Unknown error";
+
+        decisions.decisions.push({
+          id: `dec_${Date.now()}`,
+          requestedBy: agentId,
+          taskId,
+          question: `Task "${taskTitle}" has failed ${attempts} time${attempts !== 1 ? "s" : ""}. How should I proceed?`,
+          options: [
+            "Retry with a different approach",
+            "Skip this task and continue mission",
+            "Stop the entire mission",
+          ],
+          context: `Last error: ${lastError}\n\nAttempt history: ${attempts} attempts. The agent "${agentId}" has been unable to complete this task.`,
+          status: "pending",
+          answer: null,
+          answeredAt: null,
+          createdAt: new Date().toISOString(),
+        });
+
+        writeJsonAtomic(DECISIONS_FILE, decisions);
+        logger.warn("run-task", `Loop detected for task ${taskId} (${attempts} attempts). Decision created.`);
+      } catch (err) {
+        logger.error("run-task", `Failed to create loop decision for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  });
 }
 
 /**
@@ -616,176 +624,179 @@ function handleProjectRunContinuation(
     errorMsg: string;
   }
 ): void {
-  const missionsData = readProjectRuns();
-  const mission = missionsData.missions.find((m) => m.id === missionId);
-  if (!mission) return;
-  if (mission.status === "completed" || mission.status === "stopped") return;
-  // Revive stalled missions — this task just completed, so there may be new work
-  if (mission.status === "stalled") {
-    logger.info("run-task", `Mission ${missionId}: reviving from stalled → running`);
-    mission.status = "running";
-  }
-
-  // 1. Update mission stats + timestamp for reconciliation grace period
-  mission.lastTaskCompletedAt = new Date().toISOString();
-  if (taskResult.status === "completed") {
-    mission.completedTasks++;
-  } else {
-    mission.failedTasks++;
-  }
-
-  // 2. Update loop detection counters
-  const prevAttempts = mission.loopDetection.taskAttempts[completedTaskId] ?? 0;
-  mission.loopDetection.taskAttempts[completedTaskId] = prevAttempts + 1;
-
-  // 3. Add to task history (for restart context)
-  mission.taskHistory.push({
-    taskId: completedTaskId,
-    taskTitle: taskResult.taskTitle,
-    agentId: taskResult.agentId,
-    status: taskResult.status,
-    startedAt: new Date().toISOString(),
-    completedAt: new Date().toISOString(),
-    summary: taskResult.summary.slice(0, 500),
-    attempt: prevAttempts + 1,
-  });
-
-  // 4. If task failed, check for loop/insanity and maybe create decision
-  if (taskResult.status !== "completed") {
-    checkLoopAndEscalate(
-      mission,
-      completedTaskId,
-      taskResult.taskTitle,
-      taskResult.agentId,
-      taskResult.errorMsg
-    );
-  }
-
-  // 5. Check if ALL project tasks are done
-  let tasksData: { tasks: Array<Record<string, unknown>> };
-  try {
-    tasksData = JSON.parse(readFileSync(TASKS_FILE, "utf-8"));
-  } catch {
-    logger.error("run-task", `Mission ${missionId}: could not read tasks.json for continuation`);
-    writeProjectRuns(missionsData);
-    return;
-  }
-
-  const projectTasks = tasksData.tasks.filter(
-    (t) => t.projectId === mission.projectId
-  );
-  const remaining = projectTasks.filter(
-    (t) =>
-      t.kanban !== "done" &&
-      t.assignedTo &&
-      t.assignedTo !== "me" &&
-      !t.deletedAt
-  );
-
-  if (remaining.length === 0) {
-    // Mission complete!
-    mission.status = "completed";
-    mission.completedAt = new Date().toISOString();
-    writeProjectRuns(missionsData);
-    logger.info("run-task", `Mission ${missionId} COMPLETED. All tasks done.`);
-    postProjectRunReport(mission);
-    return;
-  }
-
-  // 6. Find dispatchable tasks
-  const activeRuns = readActiveRuns();
-  const runningTaskIds = new Set(
-    activeRuns.runs.filter((r) => r.status === "running").map((r) => r.taskId)
-  );
-
-  const dispatchable = remaining.filter((t) => {
-    const tid = t.id as string;
-    if (runningTaskIds.has(tid)) return false;
-    // Check blocked
-    const blocked = (t.blockedBy as string[] | undefined) ?? [];
-    if (blocked.length > 0 && !checkTaskUnblocked(blocked)) return false;
-    // Check decisions
-    if (checkPendingDecision(tid)) return false;
-    // Check loop limit
-    const attempts = mission.loopDetection.taskAttempts[tid] ?? 0;
-    if (attempts >= MAX_LOOP_ATTEMPTS) return false;
-    return true;
-  });
-
-  // 7. Calculate available slots
-  const config = loadConfig();
-  const currentlyRunning = activeRuns.runs.filter((r) => r.status === "running").length;
-  const slotsAvailable = Math.max(0, config.concurrency.maxParallelAgents - currentlyRunning);
-  const toSpawn = dispatchable.slice(0, slotsAvailable);
-
-  // 8. Save updated mission BEFORE spawning (prevents race conditions)
-  writeProjectRuns(missionsData);
-
-  // 9. Spawn next batch
-  if (toSpawn.length > 0) {
-    const scriptPath = path.resolve(__dirname, "run-task.ts");
-    for (const task of toSpawn) {
-      const args = [
-        "--import", "tsx",
-        scriptPath,
-        task.id as string,
-        "--source", "mission-chain",
-        "--mission", missionId,
-      ];
-      if (config.execution.agentTeams) {
-        args.push("--agent-teams");
-      }
-      try {
-        const chainCwd = getProjectCwd(task.projectId as string | null | undefined);
-        const child = spawn(process.execPath, args, {
-          cwd: chainCwd,
-          detached: true,
-          stdio: "ignore",
-          shell: false,
-        });
-        child.unref();
-        logger.info("run-task", `Mission ${missionId}: chained task ${task.id} (pid: ${child.pid}, cwd: ${chainCwd})`);
-      } catch (err) {
-        logger.error("run-task", `Mission ${missionId}: failed to chain task ${task.id}: ${err instanceof Error ? err.message : String(err)}`);
-      }
+  withDataWriteLock(MISSIONS_FILE, () => {
+    const missionsData = readProjectRuns();
+    const mission = missionsData.missions.find((m) => m.id === missionId);
+    if (!mission) return;
+    if (mission.status === "completed" || mission.status === "stopped") return;
+    // Revive stalled missions — this task just completed, so there may be new work
+    if (mission.status === "stalled") {
+      logger.info("run-task", `Mission ${missionId}: reviving from stalled → running`);
+      mission.status = "running";
     }
-  }
 
-  // 10. Check if mission is stalled (nothing running, nothing dispatchable, but tasks remain)
-  if (toSpawn.length === 0 && currentlyRunning === 0) {
-    // No processes running and nothing to dispatch — check if deps could still resolve
-    const remainingIds = new Set(remaining.map((t) => t.id as string));
-    const hasResolvableDeps = remaining.some((t) => {
-      const blocked = (t.blockedBy as string[] | undefined) ?? [];
-      if (blocked.length === 0) return false;
-      // Check if unmet deps are other project tasks that could still complete
-      return blocked.some((depId) => remainingIds.has(depId));
+    // 1. Update mission stats + timestamp for reconciliation grace period
+    mission.lastTaskCompletedAt = new Date().toISOString();
+    if (taskResult.status === "completed") {
+      mission.completedTasks++;
+    } else {
+      mission.failedTasks++;
+    }
+
+    // 2. Update loop detection counters
+    const prevAttempts = mission.loopDetection.taskAttempts[completedTaskId] ?? 0;
+    mission.loopDetection.taskAttempts[completedTaskId] = prevAttempts + 1;
+
+    // 3. Add to task history (for restart context)
+    mission.taskHistory.push({
+      taskId: completedTaskId,
+      taskTitle: taskResult.taskTitle,
+      agentId: taskResult.agentId,
+      status: taskResult.status,
+      startedAt: new Date().toISOString(),
+      completedAt: new Date().toISOString(),
+      summary: taskResult.summary.slice(0, 500),
+      attempt: prevAttempts + 1,
     });
 
-    if (hasResolvableDeps) {
-      // Dependencies could resolve from other project tasks — don't stall yet,
-      // let the reconciler re-dispatch when dependencies complete
-      logger.info("run-task", `Mission ${missionId}: waiting — ${remaining.length} tasks remain with resolvable dependencies`);
+    // 4. If task failed, check for loop/insanity and maybe create decision
+    if (taskResult.status !== "completed") {
+      checkLoopAndEscalate(
+        mission,
+        completedTaskId,
+        taskResult.taskTitle,
+        taskResult.agentId,
+        taskResult.errorMsg
+      );
+    }
+
+    // 5. Check if ALL project tasks are done
+    let tasksData: { tasks: Array<Record<string, unknown>> };
+    try {
+      tasksData = JSON.parse(readFileSync(TASKS_FILE, "utf-8"));
+    } catch {
+      logger.error("run-task", `Mission ${missionId}: could not read tasks.json for continuation`);
       writeProjectRuns(missionsData);
-    } else {
-      const hasBlockedTasks = remaining.some((t) => {
+      return;
+    }
+
+    const projectTasks = tasksData.tasks.filter(
+      (t) => t.projectId === mission.projectId
+    );
+    const remaining = projectTasks.filter(
+      (t) =>
+        t.kanban !== "done" &&
+        t.assignedTo &&
+        t.assignedTo !== "me" &&
+        !t.deletedAt
+    );
+
+    if (remaining.length === 0) {
+      // Mission complete!
+      mission.status = "completed";
+      mission.completedAt = new Date().toISOString();
+      writeProjectRuns(missionsData);
+      logger.info("run-task", `Mission ${missionId} COMPLETED. All tasks done.`);
+      postProjectRunReport(mission);
+      return;
+    }
+
+    // 6. Find dispatchable tasks
+    const activeRuns = readActiveRuns();
+    const runningTaskIds = new Set(
+      activeRuns.runs.filter((r) => r.status === "running").map((r) => r.taskId)
+    );
+
+    const dispatchable = remaining.filter((t) => {
+      const tid = t.id as string;
+      if (runningTaskIds.has(tid)) return false;
+      // Check blocked
+      const blocked = (t.blockedBy as string[] | undefined) ?? [];
+      if (blocked.length > 0 && !checkTaskUnblocked(blocked)) return false;
+      // Check decisions
+      if (checkPendingDecision(tid)) return false;
+      // Check loop limit
+      const attempts = mission.loopDetection.taskAttempts[tid] ?? 0;
+      if (attempts >= MAX_LOOP_ATTEMPTS) return false;
+      return true;
+    });
+
+    // 7. Calculate available slots
+    const config = loadConfig();
+    const currentlyRunning = activeRuns.runs.filter((r) => r.status === "running").length;
+    const slotsAvailable = Math.max(0, config.concurrency.maxParallelAgents - currentlyRunning);
+    const toSpawn = dispatchable.slice(0, slotsAvailable);
+
+    // 8. Save updated mission BEFORE spawning (prevents race conditions)
+    writeProjectRuns(missionsData);
+
+    // 9. Spawn next batch
+    if (toSpawn.length > 0) {
+      const scriptPath = path.resolve(__dirname, "run-task.ts");
+      for (const task of toSpawn) {
+        const args = [
+          "--import", "tsx",
+          scriptPath,
+          task.id as string,
+          "--source", "mission-chain",
+          "--mission", missionId,
+        ];
+        if (config.execution.agentTeams) {
+          args.push("--agent-teams");
+        }
+        try {
+          const chainCwd = getProjectCwd(task.projectId as string | null | undefined);
+          const child = spawn(process.execPath, args, {
+            cwd: chainCwd,
+            detached: true,
+            stdio: "ignore",
+            shell: false,
+          });
+          child.unref();
+          logger.info("run-task", `Mission ${missionId}: chained task ${task.id} (pid: ${child.pid}, cwd: ${chainCwd})`);
+        } catch (err) {
+          logger.error("run-task", `Mission ${missionId}: failed to chain task ${task.id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+
+    // 10. Check if mission is stalled (nothing running, nothing dispatchable, but tasks remain)
+    if (toSpawn.length === 0 && currentlyRunning === 0) {
+      // No processes running and nothing to dispatch — check if deps could still resolve
+      const remainingIds = new Set(remaining.map((t) => t.id as string));
+      const hasResolvableDeps = remaining.some((t) => {
         const blocked = (t.blockedBy as string[] | undefined) ?? [];
-        return blocked.length > 0 && !checkTaskUnblocked(blocked);
-      });
-      const hasDecisionTasks = remaining.some((t) => checkPendingDecision(t.id as string));
-      const hasLoopLimitTasks = remaining.some((t) => {
-        const attempts = mission.loopDetection.taskAttempts[t.id as string] ?? 0;
-        return attempts >= MAX_LOOP_ATTEMPTS;
+        if (blocked.length === 0) return false;
+        // Check if unmet deps are other project tasks that could still complete
+        return blocked.some((depId) => remainingIds.has(depId));
       });
 
-      mission.status = "stalled";
-      mission.skippedTasks = remaining.length - dispatchable.length;
-      writeProjectRuns(missionsData);
-      logger.warn("run-task", `Mission ${missionId}: STALLED — ${remaining.length} tasks remain but none dispatchable (blocked: ${hasBlockedTasks}, decisions: ${hasDecisionTasks}, loop-limit: ${hasLoopLimitTasks})`);
-      postProjectRunReport(mission);
+      if (hasResolvableDeps) {
+        // Dependencies could resolve from other project tasks — don't stall yet,
+        // let the reconciler re-dispatch when dependencies complete
+        logger.info("run-task", `Mission ${missionId}: waiting — ${remaining.length} tasks remain with resolvable dependencies`);
+        writeProjectRuns(missionsData);
+      } else {
+        const hasBlockedTasks = remaining.some((t) => {
+          const blocked = (t.blockedBy as string[] | undefined) ?? [];
+          return blocked.length > 0 && !checkTaskUnblocked(blocked);
+        });
+        const hasDecisionTasks = remaining.some((t) => checkPendingDecision(t.id as string));
+        const hasLoopLimitTasks = remaining.some((t) => {
+          const attempts = mission.loopDetection.taskAttempts[t.id as string] ?? 0;
+          return attempts >= MAX_LOOP_ATTEMPTS;
+        });
+
+        mission.status = "stalled";
+        mission.skippedTasks = remaining.length - dispatchable.length;
+        writeProjectRuns(missionsData);
+        logger.warn("run-task", `Mission ${missionId}: STALLED — ${remaining.length} tasks remain but none dispatchable (blocked: ${hasBlockedTasks}, decisions: ${hasDecisionTasks}, loop-limit: ${hasLoopLimitTasks})`);
+        postProjectRunReport(mission);
+      }
     }
-  }
+  });
 }
+
 
 // ─── CLI Argument Parsing ───────────────────────────────────────────────────
 
@@ -924,35 +935,26 @@ async function main() {
   const maxTaskContinuations = config.execution.maxTaskContinuations ?? 2;
   const useAgentTeams = agentTeams || config.execution.agentTeams;
 
-  // 8. Write "running" entry
+  // 8. Write the running entry and task status under one state lock.
   const runId = existingRunId ?? `run_${Date.now()}`;
-  const currentRuns = readActiveRuns();
+  const activeRunId = isContinuation ? `${runId}_c${continuationIndex}` : runId;
+  let duplicatePid: number | null = null;
 
-  if (!isContinuation) {
-    const runEntry: ActiveRunEntry = {
-      id: runId,
+  withDataWriteLock(ACTIVE_RUNS_FILE, () => {
+    const currentRuns = readActiveRuns();
+    const alreadyRunning = currentRuns.runs.find((r) =>
+      r.status === "running" &&
+      (r.id === activeRunId || (r.taskId === taskId && (!isContinuation || r.continuationIndex === continuationIndex)))
+    );
+    if (alreadyRunning) {
+      duplicatePid = alreadyRunning.pid;
+      return;
+    }
+
+    currentRuns.runs.push({
+      id: activeRunId,
       taskId,
-      agentId: task.assignedTo,
-      projectId: task.projectId ?? null,
-      missionId,
-      pid: 0, // Will be updated after spawn via onSpawned
-      status: "running",
-      startedAt: new Date().toISOString(),
-      completedAt: null,
-      exitCode: null,
-      error: null,
-      costUsd: null,
-      numTurns: null,
-      continuationIndex,
-    };
-    currentRuns.runs.push(runEntry);
-  } else {
-    // For continuations, create a new run entry linked by the same runId prefix
-    const contRunId = `${runId}_c${continuationIndex}`;
-    const runEntry: ActiveRunEntry = {
-      id: contRunId,
-      taskId,
-      agentId: task.assignedTo,
+      agentId: task.assignedTo as string,
       projectId: task.projectId ?? null,
       missionId,
       pid: 0,
@@ -964,38 +966,42 @@ async function main() {
       costUsd: null,
       numTurns: null,
       continuationIndex,
-    };
-    currentRuns.runs.push(runEntry);
-  }
-  writeActiveRuns(pruneOldRuns(currentRuns));
+    });
+    writeActiveRuns(pruneOldRuns(currentRuns));
 
-  const activeRunId = isContinuation ? `${runId}_c${continuationIndex}` : runId;
+    if (!isContinuation) {
+      try {
+        const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+        const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+        const taskToUpdate = tasksData.tasks.find((t) => t.id === taskId);
+        if (taskToUpdate && taskToUpdate.kanban !== "in-progress" && taskToUpdate.kanban !== "done") {
+          taskToUpdate.kanban = "in-progress";
+          taskToUpdate.updatedAt = new Date().toISOString();
+          writeJsonAtomic(TASKS_FILE, tasksData);
+          logger.info("run-task", `Marked task ${taskId} as in-progress`);
+        }
+      } catch (err) {
+        logger.error("run-task", `Failed to mark task ${taskId} as in-progress: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  });
+
+  if (duplicatePid !== null) {
+    logger.error("run-task", `Task ${taskId} is already running (pid: ${duplicatePid})`);
+    process.exit(1);
+  }
+
   logger.info("run-task", `Run ${activeRunId} created for task ${taskId} (agent: ${task.assignedTo}, session ${continuationIndex + 1})`);
 
-  // 8.5. Mark task as "in-progress" (daemon handles this instead of the agent)
-  if (!isContinuation) {
-    try {
-      const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
-      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-      const taskToUpdate = tasksData.tasks.find((t) => t.id === taskId);
-      if (taskToUpdate && taskToUpdate.kanban !== "in-progress" && taskToUpdate.kanban !== "done") {
-        taskToUpdate.kanban = "in-progress";
-        taskToUpdate.updatedAt = new Date().toISOString();
-        writeJsonAtomic(TASKS_FILE, tasksData);
-        logger.info("run-task", `Marked task ${taskId} as in-progress`);
-      }
-    } catch (err) {
-      logger.error("run-task", `Failed to mark task ${taskId} as in-progress: ${err instanceof Error ? err.message : String(err)}`);
-      // Non-fatal — continue with execution
-    }
-  }
+  // 9. Build prompt and spawn Claude Code
+  const runner = new AgentRunner(WORKSPACE_ROOT);
+  try {
+    // Build immediately before runtime spawn; buildTaskPrompt preflights the dynamic privacy surface.
+    let prompt = buildTaskPrompt(task.assignedTo, task, missionId ?? undefined);
 
-  // 9. Build prompt (pass missionId for restart context)
-  let prompt = buildTaskPrompt(task.assignedTo, task, missionId ?? undefined);
-
-  // 9.5. Add continuation header if resuming from a previous session
-  if (isContinuation) {
-    const contHeader = `## ⚡ CONTINUATION SESSION
+    // 9.5. Add continuation header if resuming from a previous session
+    if (isContinuation) {
+      const contHeader = `## ⚡ CONTINUATION SESSION
 
 This is session ${continuationIndex + 1}. Previous session(s) ran out of time before finishing.
 
@@ -1008,12 +1014,8 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
 ---
 
 `;
-    prompt = contHeader + prompt;
-  }
-
-  // 10. Spawn Claude Code
-  const runner = new AgentRunner(WORKSPACE_ROOT);
-  try {
+      prompt = contHeader + prompt;
+    }
     const taskRuntime = task.runtime;
     const taskCodexModel = task.codexModel;
     const agentPref = loadAgentPreferredRuntime(task.assignedTo);
@@ -1030,12 +1032,14 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
       codexModel: taskCodexModel,
       onSpawned: (pid) => {
         try {
-          const runs = readActiveRuns();
-          const run = runs.runs.find((r) => r.id === activeRunId);
-          if (run) {
-            run.pid = pid;
-            writeActiveRuns(runs);
-          }
+          withDataWriteLock(ACTIVE_RUNS_FILE, () => {
+            const runs = readActiveRuns();
+            const run = runs.runs.find((r) => r.id === activeRunId);
+            if (run) {
+              run.pid = pid;
+              writeActiveRuns(runs);
+            }
+          });
         } catch { /* non-fatal */ }
       },
     });
@@ -1048,9 +1052,7 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
       } catch { /* non-fatal */ }
     }
 
-    // Update run entry with final status + cost
-    const runs = readActiveRuns();
-    const run = runs.runs.find((r) => r.id === activeRunId);
+    // Update run entry with final status + usage metadata.
     let finalStatus: "completed" | "failed" | "timeout" = "failed";
     let errorMsg = "";
 
@@ -1058,52 +1060,48 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
     const hitTimeout = result.timedOut || meta.subtype === "error_timeout";
     const shouldContinue = hitTimeout && continuationIndex < maxTaskContinuations;
 
-    if (run) {
+    if (shouldContinue) {
+      finalStatus = "completed";
+      errorMsg = `Session ${continuationIndex + 1} timed out — continuing`;
+    } else if (result.timedOut) {
+      finalStatus = "timeout";
+      errorMsg = `Timed out after ${timeoutMinutes} minutes (all ${continuationIndex + 1} session(s) exhausted)`;
+    } else if (result.exitCode === 0) {
+      finalStatus = "completed";
+    } else {
+      finalStatus = "failed";
+      let errText = result.stderr?.trim()?.slice(0, 500);
+      if (!errText && result.stdout?.trim()) {
+        try {
+          const parsed = JSON.parse(result.stdout);
+          if (parsed.error) errText = String(parsed.error).slice(0, 500);
+          else if (parsed.is_error) errText = String(parsed.result || "Unknown error").slice(0, 500);
+        } catch {
+          errText = result.stdout.trim().slice(0, 200);
+        }
+      }
+      errorMsg = errText || `Exit code: ${result.exitCode}`;
+    }
+
+    withDataWriteLock(ACTIVE_RUNS_FILE, () => {
+      const runs = readActiveRuns();
+      const run = runs.runs.find((r) => r.id === activeRunId);
+      if (!run) return;
+
       run.pid = result.pid;
       run.costUsd = meta.totalCostUsd;
       run.numTurns = meta.numTurns;
-
-      if (shouldContinue) {
-        // Session exhausted but we have continuations remaining — mark as completed (this session)
-        run.status = "completed";
-        run.error = `Session ${continuationIndex + 1} timed out — continuing`;
-        finalStatus = "completed"; // This session is done, continuation takes over
-      } else if (result.timedOut) {
-        run.status = "timeout";
-        run.error = `Timed out after ${timeoutMinutes} minutes (all ${continuationIndex + 1} session(s) exhausted)`;
-        finalStatus = "timeout";
-        errorMsg = run.error;
-      } else if (result.exitCode === 0) {
-        run.status = "completed";
-        finalStatus = "completed";
-      } else {
-        run.status = "failed";
-        finalStatus = "failed";
-        // Try stderr first, then check stdout for JSON-formatted errors
-        let errText = result.stderr?.trim()?.slice(0, 500);
-        if (!errText && result.stdout?.trim()) {
-          try {
-            const parsed = JSON.parse(result.stdout);
-            if (parsed.error) errText = String(parsed.error).slice(0, 500);
-            else if (parsed.is_error) errText = String(parsed.result || "Unknown error").slice(0, 500);
-          } catch {
-            // Not JSON — use raw stdout excerpt
-            errText = result.stdout.trim().slice(0, 200);
-          }
-        }
-        run.error = errText || `Exit code: ${result.exitCode}`;
-        errorMsg = run.error;
-      }
-
+      run.status = finalStatus;
+      run.error = errorMsg || null;
       run.completedAt = new Date().toISOString();
       run.exitCode = result.exitCode;
       writeActiveRuns(pruneOldRuns(runs));
-    }
+    });
 
-    const costStr = meta.totalCostUsd != null ? ` · $${meta.totalCostUsd.toFixed(4)}` : "";
+    const usageStr = meta.numTurns != null ? ` · turns=${meta.numTurns}` : "";
     logger.info(
       "run-task",
-      `Run ${activeRunId} finished: status=${run?.status ?? "unknown"}, exitCode=${result.exitCode}, timedOut=${result.timedOut}${costStr}`
+      `Run ${activeRunId} finished: status=${finalStatus}, exitCode=${result.exitCode}, timedOut=${result.timedOut}${usageStr}`
     );
 
     // ── Continuation path: spawn next session instead of completing/failing ──
@@ -1129,15 +1127,17 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
         logger.error("run-task", `${taskId} failed post-run verification: ${errorMsg}`);
 
         try {
-          const verifyRuns = readActiveRuns();
-          const verifyRun = verifyRuns.runs.find((r) => r.id === activeRunId);
-          if (verifyRun) {
-            verifyRun.status = "failed";
-            verifyRun.error = errorMsg.slice(0, 1000);
-            verifyRun.completedAt = new Date().toISOString();
-            verifyRun.exitCode = result.exitCode;
-            writeActiveRuns(pruneOldRuns(verifyRuns));
-          }
+          withDataWriteLock(ACTIVE_RUNS_FILE, () => {
+            const verifyRuns = readActiveRuns();
+            const verifyRun = verifyRuns.runs.find((r) => r.id === activeRunId);
+            if (verifyRun) {
+              verifyRun.status = "failed";
+              verifyRun.error = errorMsg.slice(0, 1000);
+              verifyRun.completedAt = new Date().toISOString();
+              verifyRun.exitCode = result.exitCode;
+              writeActiveRuns(pruneOldRuns(verifyRuns));
+            }
+          });
         } catch { /* non-fatal */ }
       }
     }
@@ -1168,14 +1168,16 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
     }
   } catch (err) {
     // Update run as failed
-    const runs = readActiveRuns();
-    const run = runs.runs.find((r) => r.id === activeRunId);
-    if (run) {
-      run.status = "failed";
-      run.error = err instanceof Error ? err.message : String(err);
-      run.completedAt = new Date().toISOString();
-      writeActiveRuns(pruneOldRuns(runs));
-    }
+    withDataWriteLock(ACTIVE_RUNS_FILE, () => {
+      const runs = readActiveRuns();
+      const run = runs.runs.find((r) => r.id === activeRunId);
+      if (run) {
+        run.status = "failed";
+        run.error = err instanceof Error ? err.message : String(err);
+        run.completedAt = new Date().toISOString();
+        writeActiveRuns(pruneOldRuns(runs));
+      }
+    });
 
     logger.error("run-task", `Run ${activeRunId} failed: ${err instanceof Error ? err.message : String(err)}`);
 

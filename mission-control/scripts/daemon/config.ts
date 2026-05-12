@@ -1,6 +1,7 @@
-import { readFileSync, writeFileSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import path from "path";
 import { logger } from "./logger";
+import { writeJsonAtomicLocked } from "./state-lock";
 import type { DaemonConfig } from "./types";
 
 const DATA_DIR = path.resolve(__dirname, "../../data");
@@ -156,7 +157,7 @@ export function loadConfig(): DaemonConfig {
 }
 
 export function saveConfig(config: DaemonConfig): void {
-  writeFileSync(CONFIG_FILE, JSON.stringify(config, null, 2), "utf-8");
+  writeJsonAtomicLocked(CONFIG_FILE, config);
 }
 
 export function getConfigPath(): string {

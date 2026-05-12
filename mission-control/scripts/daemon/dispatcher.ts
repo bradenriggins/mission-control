@@ -1,8 +1,9 @@
-import { readFileSync, writeFileSync, renameSync, existsSync } from "fs";
+import { readFileSync, existsSync } from "fs";
 import { spawn } from "child_process";
 import path from "path";
 import { logger } from "./logger";
 import { AgentRunner, parseClaudeOutput } from "./runner";
+import { withDataWriteLock, writeJsonAtomicLocked } from "./state-lock";
 import { HealthMonitor } from "./health";
 import { buildTaskPrompt, buildScheduledPrompt, getPendingTasks, isTaskUnblocked, hasPendingDecision } from "./prompt-builder";
 import type { DaemonConfig, ProjectRunsFile } from "./types";
@@ -68,9 +69,7 @@ export class Dispatcher {
 
   private saveRetryQueue(): void {
     try {
-      const tmp = RETRY_QUEUE_FILE + ".tmp";
-      writeFileSync(tmp, JSON.stringify(this.retryQueue, null, 2), "utf-8");
-      renameSync(tmp, RETRY_QUEUE_FILE);
+      writeJsonAtomicLocked(RETRY_QUEUE_FILE, this.retryQueue);
     } catch (err) {
       logger.error("dispatcher", `Failed to persist retry queue: ${err instanceof Error ? err.message : String(err)}`);
     }
@@ -328,136 +327,139 @@ export class Dispatcher {
    * live processes. Acts as a daemon-level safety net for chain dispatch.
    */
   private pollProjectRuns(): void {
-    try {
-      if (!existsSync(MISSIONS_FILE)) return;
-      const runsFileData: ProjectRunsFile = JSON.parse(readFileSync(MISSIONS_FILE, "utf-8"));
+  withDataWriteLock(MISSIONS_FILE, () => {
+      try {
+        if (!existsSync(MISSIONS_FILE)) return;
+        const runsFileData: ProjectRunsFile = JSON.parse(readFileSync(MISSIONS_FILE, "utf-8"));
 
-      const activeRuns = runsFileData.missions.filter(
-        (m) => m.status === "running" || m.status === "stalled"
-      );
-      if (activeRuns.length === 0) return;
-
-      // Read state
-      const tasksRaw = existsSync(TASKS_FILE) ? readFileSync(TASKS_FILE, "utf-8") : '{"tasks":[]}';
-      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-      const runsRaw = existsSync(ACTIVE_RUNS_FILE) ? readFileSync(ACTIVE_RUNS_FILE, "utf-8") : '{"runs":[]}';
-      const runsData = JSON.parse(runsRaw) as { runs: Array<{ taskId: string; missionId: string | null; pid: number; status: string }> };
-      const decisionsRaw = existsSync(DECISIONS_FILE) ? readFileSync(DECISIONS_FILE, "utf-8") : '{"decisions":[]}';
-      const decisionsData = JSON.parse(decisionsRaw) as { decisions: Array<{ taskId: string | null; status: string }> };
-
-      const pendingDecisionTaskIds = new Set(
-        decisionsData.decisions
-          .filter((d) => d.status === "pending" && d.taskId)
-          .map((d) => d.taskId as string)
-      );
-
-      // Check which runs are actually alive
-      const liveRunningTaskIds = new Set<string>();
-      let liveRunningCount = 0;
-      for (const run of runsData.runs) {
-        if (run.status === "running") {
-          let alive = run.pid <= 0;
-          if (!alive) {
-            try { process.kill(run.pid, 0); alive = true; } catch { alive = false; }
-          }
-          if (alive) {
-            liveRunningTaskIds.add(run.taskId);
-            liveRunningCount++;
-          }
-        }
-      }
-
-      let changed = false;
-
-      for (const projectRun of activeRuns) {
-        // Check if this project run has live processes
-        const projectRunProcesses = runsData.runs.filter(
-          (r) => r.missionId === projectRun.id && r.status === "running"
+        const activeRuns = runsFileData.missions.filter(
+          (m) => m.status === "running" || m.status === "stalled"
         );
-        const hasLiveProcesses = projectRunProcesses.some((r) => {
-          if (r.pid <= 0) return true;
-          try { process.kill(r.pid, 0); return true; } catch { return false; }
-        });
+        if (activeRuns.length === 0) return;
 
-        if (hasLiveProcesses) continue;
+        // Read state
+        const tasksRaw = existsSync(TASKS_FILE) ? readFileSync(TASKS_FILE, "utf-8") : '{"tasks":[]}';
+        const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+        const runsRaw = existsSync(ACTIVE_RUNS_FILE) ? readFileSync(ACTIVE_RUNS_FILE, "utf-8") : '{"runs":[]}';
+        const runsData = JSON.parse(runsRaw) as { runs: Array<{ taskId: string; missionId: string | null; pid: number; status: string }> };
+        const decisionsRaw = existsSync(DECISIONS_FILE) ? readFileSync(DECISIONS_FILE, "utf-8") : '{"decisions":[]}';
+        const decisionsData = JSON.parse(decisionsRaw) as { decisions: Array<{ taskId: string | null; status: string }> };
 
-        // No live processes — find dispatchable tasks
-        const projectTasks = tasksData.tasks.filter((t) => t.projectId === projectRun.projectId);
-        const remaining = projectTasks.filter(
-          (t) => t.kanban !== "done" && t.assignedTo && t.assignedTo !== "me" && !t.deletedAt
+        const pendingDecisionTaskIds = new Set(
+          decisionsData.decisions
+            .filter((d) => d.status === "pending" && d.taskId)
+            .map((d) => d.taskId as string)
         );
 
-        if (remaining.length === 0) {
-          projectRun.status = "completed";
-          projectRun.completedAt = new Date().toISOString();
-          changed = true;
-          continue;
-        }
-
-        const dispatchable = remaining.filter((t) => {
-          const tid = t.id as string;
-          if (liveRunningTaskIds.has(tid)) return false;
-          const blocked = (t.blockedBy as string[] | undefined) ?? [];
-          if (blocked.length > 0) {
-            const allDone = blocked.every((depId) => {
-              const dep = tasksData.tasks.find((d) => d.id === depId);
-              return (dep as Record<string, unknown> | undefined)?.kanban === "done";
-            });
-            if (!allDone) return false;
-          }
-          if (pendingDecisionTaskIds.has(tid)) return false;
-          const attempts = projectRun.loopDetection?.taskAttempts?.[tid] ?? 0;
-          if (attempts >= 3) return false;
-          return true;
-        });
-
-        if (dispatchable.length > 0) {
-          const slotsAvailable = Math.max(0, this.config.concurrency.maxParallelAgents - liveRunningCount);
-          const toSpawn = dispatchable.slice(0, slotsAvailable);
-
-          if (toSpawn.length > 0) {
-            // Revive stalled project runs
-            if (projectRun.status === "stalled") {
-              projectRun.status = "running";
-              changed = true;
+        // Check which runs are actually alive
+        const liveRunningTaskIds = new Set<string>();
+        let liveRunningCount = 0;
+        for (const run of runsData.runs) {
+          if (run.status === "running") {
+            let alive = run.pid <= 0;
+            if (!alive) {
+              try { process.kill(run.pid, 0); alive = true; } catch { alive = false; }
             }
-
-            const scriptPath = path.resolve(__dirname, "run-task.ts");
-            for (const task of toSpawn) {
-              const args = [
-                "--import", "tsx",
-                scriptPath,
-                task.id as string,
-                "--source", "project-run-chain",
-                "--mission", projectRun.id,
-              ];
-              if (this.config.execution.agentTeams) {
-                args.push("--agent-teams");
-              }
-              try {
-                const child = spawn(process.execPath, args, {
-                  cwd: WORKSPACE_ROOT,
-                  detached: true,
-                  stdio: "ignore",
-                  shell: false,
-                });
-                child.unref();
-                logger.info("dispatcher", `ProjectRun ${projectRun.id}: re-dispatched task ${task.id} (pid: ${child.pid})`);
-              } catch (err) {
-                logger.error("dispatcher", `ProjectRun ${projectRun.id}: failed to re-dispatch task ${task.id}: ${err instanceof Error ? err.message : String(err)}`);
-              }
+            if (alive) {
+              liveRunningTaskIds.add(run.taskId);
+              liveRunningCount++;
             }
           }
         }
+
+        let changed = false;
+
+        for (const projectRun of activeRuns) {
+          // Check if this project run has live processes
+          const projectRunProcesses = runsData.runs.filter(
+            (r) => r.missionId === projectRun.id && r.status === "running"
+          );
+          const hasLiveProcesses = projectRunProcesses.some((r) => {
+            if (r.pid <= 0) return true;
+            try { process.kill(r.pid, 0); return true; } catch { return false; }
+          });
+
+          if (hasLiveProcesses) continue;
+
+          // No live processes — find dispatchable tasks
+          const projectTasks = tasksData.tasks.filter((t) => t.projectId === projectRun.projectId);
+          const remaining = projectTasks.filter(
+            (t) => t.kanban !== "done" && t.assignedTo && t.assignedTo !== "me" && !t.deletedAt
+          );
+
+          if (remaining.length === 0) {
+            projectRun.status = "completed";
+            projectRun.completedAt = new Date().toISOString();
+            changed = true;
+            continue;
+          }
+
+          const dispatchable = remaining.filter((t) => {
+            const tid = t.id as string;
+            if (liveRunningTaskIds.has(tid)) return false;
+            const blocked = (t.blockedBy as string[] | undefined) ?? [];
+            if (blocked.length > 0) {
+              const allDone = blocked.every((depId) => {
+                const dep = tasksData.tasks.find((d) => d.id === depId);
+                return (dep as Record<string, unknown> | undefined)?.kanban === "done";
+              });
+              if (!allDone) return false;
+            }
+            if (pendingDecisionTaskIds.has(tid)) return false;
+            const attempts = projectRun.loopDetection?.taskAttempts?.[tid] ?? 0;
+            if (attempts >= 3) return false;
+            return true;
+          });
+
+          if (dispatchable.length > 0) {
+            const slotsAvailable = Math.max(0, this.config.concurrency.maxParallelAgents - liveRunningCount);
+            const toSpawn = dispatchable.slice(0, slotsAvailable);
+
+            if (toSpawn.length > 0) {
+              // Revive stalled project runs
+              if (projectRun.status === "stalled") {
+                projectRun.status = "running";
+                changed = true;
+              }
+
+              const scriptPath = path.resolve(__dirname, "run-task.ts");
+              for (const task of toSpawn) {
+                const args = [
+                  "--import", "tsx",
+                  scriptPath,
+                  task.id as string,
+                  "--source", "project-run-chain",
+                  "--mission", projectRun.id,
+                ];
+                if (this.config.execution.agentTeams) {
+                  args.push("--agent-teams");
+                }
+                try {
+                  const child = spawn(process.execPath, args, {
+                    cwd: WORKSPACE_ROOT,
+                    detached: true,
+                    stdio: "ignore",
+                    shell: false,
+                  });
+                  child.unref();
+                  logger.info("dispatcher", `ProjectRun ${projectRun.id}: re-dispatched task ${task.id} (pid: ${child.pid})`);
+                } catch (err) {
+                  logger.error("dispatcher", `ProjectRun ${projectRun.id}: failed to re-dispatch task ${task.id}: ${err instanceof Error ? err.message : String(err)}`);
+                }
+              }
+            }
+          }
+        }
+
+        if (changed) {
+          writeJsonAtomicLocked(MISSIONS_FILE, runsFileData);
+        }
+      } catch (err) {
+        logger.error("dispatcher", `Project run poll error: ${err instanceof Error ? err.message : String(err)}`);
       }
 
-      if (changed) {
-        writeFileSync(MISSIONS_FILE, JSON.stringify(runsFileData, null, 2), "utf-8");
-      }
-    } catch (err) {
-      logger.error("dispatcher", `Project run poll error: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
+  });
+}
 
   // ─── Field Ops Auto-Execution ─────────────────────────────────────────
 
