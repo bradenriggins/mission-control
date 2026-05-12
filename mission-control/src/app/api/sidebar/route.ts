@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getTasks, getInbox, getDecisions, getAgents, getFieldTasks } from "@/lib/data";
+import { ownerRelevantUnreadMessages } from "@/lib/inbox-attention";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,7 @@ export async function GET() {
   ]);
 
   const tasks = tasksData.tasks.filter((t) => !t.deletedAt);
-  const unreadInbox = inboxData.messages.filter((m) => m.status === "unread").length;
+  const unreadInbox = ownerRelevantUnreadMessages(inboxData.messages).length;
   const pendingDecisions = decisionsData.decisions.filter((d) => d.status === "pending").length;
   const agents = agentsData.agents;
   const pendingFieldApprovals = fieldTasksData.tasks.filter((t) => t.status === "pending-approval").length;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { readFile } from "fs/promises";
 import { getTasks, getGoals, getProjects, getBrainDump, getInbox, getDecisions, getActivityLog, getAgents } from "@/lib/data";
+import { ownerRelevantUnreadMessages } from "@/lib/inbox-attention";
 
 export const dynamic = "force-dynamic";
 
@@ -52,9 +53,11 @@ export async function GET() {
   const activeProjects = projects.filter((p) => p.status === "active");
 
   // Comms
-  const unreadMessages = messages.filter((m) => m.status === "unread");
+  const unreadMessages = ownerRelevantUnreadMessages(messages);
   const pendingDecisions = decisions.filter((d) => d.status === "pending");
+  const activeTaskIds = new Set(tasks.map((task) => task.id));
   const recentEvents = [...events]
+    .filter((event) => !event.taskId || activeTaskIds.has(event.taskId))
     .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime())
     .slice(0, 5);
 
@@ -70,7 +73,7 @@ export async function GET() {
   const doQuadrantMyTasks = tasks.filter(
     (t) => t.importance === "important" && t.urgency === "urgent" && t.assignedTo === "me" && t.kanban === "not-started"
   );
-  const unreadReports = messages.filter((m) => m.status === "unread" && m.type === "report");
+  const unreadReports = unreadMessages.filter((m) => m.type === "report");
 
   // Outcome metrics: viability signals, not generic productivity counters.
   const reliabilityOpen = tasks.filter((t) => t.projectId === "proj_yS_3Vqa0qHj7" && t.kanban !== "done");
