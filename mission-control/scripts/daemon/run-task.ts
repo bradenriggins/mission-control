@@ -23,6 +23,7 @@ import { AgentRunner } from "./runner";
 import { executeTask, resolveRuntime } from "./orchestrate";
 import { buildTaskPrompt, getTask, isTaskUnblocked, hasPendingDecision } from "./prompt-builder";
 import { loadConfig } from "./config";
+import { resolveProjectCwd, runPostRunVerification, runPreSpawnCheck } from "./gates";
 import { logger } from "./logger";
 import type { ProjectRun, ProjectRunsFile } from "./types";
 
@@ -49,8 +50,8 @@ function writeJsonAtomic(filepath: string, data: unknown): void {
 
 // ─── Per-project working directory ────────────────────────────────────────
 // Reads /etc/mission-control/project-cwds.json (JSON map of projectId → absolute path)
-// to decide where to spawn claude for a given task. Falls back to WORKSPACE_ROOT
-// if the file is missing, the projectId is null, or the projectId isn't in the map.
+// to decide where to spawn an agent for a given task. Project tasks fail closed
+// when the map is missing or stale; only unassigned tasks may use WORKSPACE_ROOT.
 function loadAgentPreferredRuntime(agentId: string | null | undefined): string | null {
   if (!agentId || agentId === "me") return null;
   try {
@@ -62,25 +63,9 @@ function loadAgentPreferredRuntime(agentId: string | null | undefined): string |
 }
 
 function getProjectCwd(projectId: string | null | undefined): string {
-  if (!projectId) return WORKSPACE_ROOT;
-  try {
-    const cfgPath = "/etc/mission-control/project-cwds.json";
-    if (existsSync(cfgPath)) {
-      const map = JSON.parse(readFileSync(cfgPath, "utf-8")) as Record<string, string>;
-      const cwd = map[projectId];
-      if (cwd) {
-        logger.info("run-task", `Project ${projectId} → cwd ${cwd}`);
-        return cwd;
-      }
-      // A6-MED-3: warn on miss instead of silent fallback
-      logger.warn("run-task", `Project ${projectId} NOT in project-cwds.json — falling back to WORKSPACE_ROOT. Add a mapping in /etc/mission-control/project-cwds.json.`);
-    } else {
-      logger.warn("run-task", `Project cwds config missing: ${cfgPath} — all spawns falling back to WORKSPACE_ROOT.`);
-    }
-  } catch (err) {
-    logger.error("run-task", `getProjectCwd lookup failed: ${err instanceof Error ? err.message : String(err)}`);
-  }
-  return WORKSPACE_ROOT;
+  const cwd = resolveProjectCwd(projectId, { workspaceRoot: WORKSPACE_ROOT });
+  logger.info("run-task", projectId ? `Project ${projectId} → cwd ${cwd}` : `No project assigned → cwd ${cwd}`);
+  return cwd;
 }
 
 
@@ -405,26 +390,30 @@ function spawnContinuation(
   if (missionId) args.push("--mission", missionId);
 
   try {
-    // Look up project cwd from the task itself
-    let wrapperCwd: string = WORKSPACE_ROOT;
+    // Look up project cwd from the task itself. If project routing is stale, do
+    // not spawn a continuation into the wrong tree.
+    let wrapperCwd: string;
     try {
       const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
       const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
       const tTask = tasksData.tasks.find((t) => t.id === taskId);
-      if (tTask) {
-  // A6-MED-4: prevent race-induced duplicate continuations
-  try {
-    const runs = readActiveRuns();
-    const existing = runs.runs.find((r) => r.taskId === taskId && r.continuationIndex === nextIndex && r.status === "running");
-    if (existing) {
-      logger.warn("run-task", `Continuation ${nextIndex} for task ${taskId} already running (run ${existing.id}); skipping spawn`);
+      if (!tTask) throw new Error(`Task not found: ${taskId}`);
+
+      // A6-MED-4: prevent race-induced duplicate continuations
+      try {
+        const runs = readActiveRuns();
+        const existing = runs.runs.find((r) => r.taskId === taskId && r.continuationIndex === nextIndex && r.status === "running");
+        if (existing) {
+          logger.warn("run-task", `Continuation ${nextIndex} for task ${taskId} already running (run ${existing.id}); skipping spawn`);
+          return;
+        }
+      } catch (err) { /* fall through to spawn if check fails */ }
+
+      wrapperCwd = getProjectCwd(tTask.projectId as string | null | undefined);
+    } catch (err) {
+      logger.error("run-task", `Refusing continuation ${nextIndex} for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
       return;
     }
-  } catch (err) { /* fall through to spawn if check fails */ }
-
-        wrapperCwd = getProjectCwd(tTask.projectId as string | null | undefined);
-      }
-    } catch { /* fallback to WORKSPACE_ROOT */ }
     const child = spawn(process.execPath, args, {
       cwd: wrapperCwd,
       detached: true,
@@ -915,6 +904,20 @@ async function main() {
     }
   }
 
+  // 6.5. Gate every spawn before creating a live run. This prevents project drift,
+  // stale duplicate trees, and tasks that do not ladder to active Meridian goals.
+  let projectCwd: string;
+  try {
+    const preSpawnOutput = runPreSpawnCheck(taskId);
+    logger.info("run-task", `Pre-spawn check passed for ${taskId}: ${preSpawnOutput.split("\n").slice(-1)[0]}`);
+    projectCwd = getProjectCwd(task.projectId);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    logger.error("run-task", `Pre-spawn gate failed for ${taskId}: ${message}`);
+    handleTaskFailure(taskId, task.assignedTo, message, continuationIndex);
+    process.exit(1);
+  }
+
   // 7. Load execution config
   const config = loadConfig();
   const { timeoutMinutes, skipPermissions, allowedTools } = config.execution;
@@ -994,7 +997,7 @@ async function main() {
   if (isContinuation) {
     const contHeader = `## ⚡ CONTINUATION SESSION
 
-This is session ${continuationIndex + 1}. Previous session(s) ran out of turns or time before finishing.
+This is session ${continuationIndex + 1}. Previous session(s) ran out of time before finishing.
 
 **Important:**
 - Check the task's notes field above — your prior progress summaries are there.
@@ -1022,7 +1025,7 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
       skipPermissions,
       allowedTools,
       agentTeams: useAgentTeams,
-      cwd: getProjectCwd(task.projectId),
+      cwd: projectCwd,
       runtime: effectiveRuntime,
       codexModel: taskCodexModel,
       onSpawned: (pid) => {
@@ -1112,6 +1115,31 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
       spawnContinuation(taskId, continuationIndex + 1, runId, source, agentTeams, missionId);
       // Exit — the continuation process takes over
       return;
+    }
+
+    // ── Post-run verification gate: success is not accepted until fresh checks pass ──
+    if (finalStatus === "completed" && result.exitCode === 0) {
+      try {
+        const verificationSummary = runPostRunVerification(task.projectId, projectCwd);
+        logger.info("run-task", `Post-run verification passed for ${taskId}: ${verificationSummary.replace(/\n/g, "; ")}`);
+        appendTaskProgress(taskId, continuationIndex, `## Post-run Verification\n\n${verificationSummary}`);
+      } catch (err) {
+        errorMsg = `Post-run verification failed: ${err instanceof Error ? err.message : String(err)}`;
+        finalStatus = "failed";
+        logger.error("run-task", `${taskId} failed post-run verification: ${errorMsg}`);
+
+        try {
+          const verifyRuns = readActiveRuns();
+          const verifyRun = verifyRuns.runs.find((r) => r.id === activeRunId);
+          if (verifyRun) {
+            verifyRun.status = "failed";
+            verifyRun.error = errorMsg.slice(0, 1000);
+            verifyRun.completedAt = new Date().toISOString();
+            verifyRun.exitCode = result.exitCode;
+            writeActiveRuns(pruneOldRuns(verifyRuns));
+          }
+        } catch { /* non-fatal */ }
+      }
     }
 
     // ── Normal completion path ──
