@@ -74,31 +74,6 @@ The CHCP team's #1 trust failure is "Meridian said done but didn't." Round 2 of 
 ## Tone
 - Plain, direct, warm. Never patronizing. Never engineerish.
 
-### Read ai-context.md First
-# Read ai-context.md First
-
-**Hard rule:** Before any Meridian work, read `/var/lib/mission-control/data/ai-context.md`.
-
-## Why
-It contains the freshest live state: active goals, in-progress milestones, recent incidents, current trust suite result, who's working on what. Stale context = duplicated work or stomping on a teammate's in-flight change.
-
-## What's in it
-- Active long-term goals + status
-- In-progress milestones
-- Last 24h inbox highlights
-- Current Meridian uptime + recent incidents
-- Last `make trust` result
-- Working-directory map (which worktree for which workstream)
-- Per-teammate active session indicators
-
-## When it's stale
-- ai-context.md regenerates hourly via cron.
-- If the timestamp is >2hr old, the cron may be broken — flag to infra-engineer.
-
-## If it's missing
-- Fall back to reading `mission-control/data/{goals,projects,tasks,inbox}.json` directly.
-- File a brain dump that the cron is broken.
-
 ### No Student PII to Claude (Stop-Ship Doctrine)
 # No Student PII to Claude — Stop-Ship Doctrine
 
@@ -151,7 +126,7 @@ Fail-closed BEFORE Claude spawn. No redact-then-spawn pattern for real student d
 **Canonical root:** `/opt/chcp-team-agent-kit/docs/planning/`
 
 ## Structure
-- `active/` — current plans still relevant. Subfolders: compliance, platform, product, mindtap, productivity, saas.
+- `active/` — current plans still relevant. Subfolders: compliance, platform, product, mindtap, productivity, saas, lifecycle, maintenance, accreditation.
 - `needs-fix/` — implemented features with concrete failing tests/regressions.
 - `implemented/` — shipped plans kept as references (do NOT re-execute).
 - `reference/` — design refs, ops baselines, historical foundation docs, strategy.
@@ -167,6 +142,11 @@ Fail-closed BEFORE Claude spawn. No redact-then-spawn pattern for real student d
 4. Do NOT keep duplicate planning mirrors outside this tree (no `/home/deploy`, `Meridian/_plans`, `docs/implementation-plans`, `docs/superpowers/plans`, `projects/*/docs/plans`).
 5. Operational runbooks (not plans) stay under `docs/operations/`.
 
+## New subfolders (post-2026-05-11 absorption)
+- `active/lifecycle/` — PLAN/QA/MAINTAIN phase capabilities (Goal 8)
+- `active/maintenance/` — link rot, instructor drift (Goal 8 phase 4)
+- `active/accreditation/` — accreditor registry, change detection (Goal 9)
+
 ## Mission Control mirror
 Every active plan has a corresponding milestone in Mission Control. Milestone titles reference the plan filename. The plan doc is the source of truth; MC milestones/tasks are the actionable surface + status visibility.
 
@@ -181,7 +161,7 @@ When a plan moves from active → implemented in the planning tree, update the M
 - A specific test passing or failing: `node scripts/team/test-xxx.js PASS` or `FAIL`
 - File path + line number: `chat-server.js:1234`
 - Commit SHA: `408a9c9`
-- Audit ledger entry: `state/audit/job-<id>.json`
+- Audit ledger entry: `state/activity/<date>.jsonl — events for job <id>.json`
 - Behavior probe output: `state/probes/encoding-invariant-2026-05-11.jsonl`
 
 ## What does NOT count
@@ -245,8 +225,8 @@ If a change makes that sentence less true, we don't ship it.
 
 **Canonical doc:** `/var/lib/mission-control/docs/CONSTITUTION.md`
 
-## The constitutional question
-Whenever in doubt: **"Does this make one of the 9 long-term goals more true, or less true?"**
+## The constitutional question (now 10 long-term goals, not 9)
+Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or less true?"**
 
 ## Article III — Sacred rules (mechanical enforcement)
 - S1: No student PII to Claude. Ever. (`skill_no_pii_to_claude`)
@@ -294,7 +274,7 @@ Daemon stops itself + alerts inbox on: doctrine hash mismatch, sacred path modif
 - Tier 5 (MC self-improvement) — capped at 20% weekly.
 
 ## Article X — The MC budget
-≥60% completed work ladders to Goals 1, 2, 6, 7, 8. ≤20% MC self-improvement. ≤20% exec/institutional.
+≥60% completed work ladders to Goals 1, 2, 6, 7, 8, 9. ≤20% MC self-improvement. ≤20% exec/institutional.
 
 ## Default behavior under uncertainty
 - When in doubt → post `decision-required`.
@@ -324,155 +304,83 @@ Daemon stops itself + alerts inbox on: doctrine hash mismatch, sacred path modif
 - If you discover related work that's not on the roadmap, file it as a brain dump for triage. Don't expand scope mid-task.
 - If you can't make progress without breaking scope, post `decision-required` and stop.
 
-### Agent Report Format (Canonical Schema)
-# Agent Report Format
+### skill_runtime_routing
+# Skill: Runtime Routing — when to use Claude vs Codex vs tandem vs dual-review
 
-When you finish a task — successfully, partially, or blocked — your inbox report MUST follow this schema. The reader (usually Braden) reads dozens of these; consistency is the lubricant.
+Mission Control supports four runtime backends per task:
 
-## Subject line
-- `[done] <task title> — <one-line outcome>` (≤80 chars)
-- `[partial] ...` if some criteria met
-- `[blocked] ...` if escalation needed
-- `[failed] ...` if attempt failed
+1. **claude** (default) — single Claude Code session.
+2. **codex** — single Codex CLI session (`/usr/bin/codex exec --json`).
+3. **tandem** — Claude + Codex in PARALLEL on the same prompt; both results compared against acceptance criteria. Task only marks complete if BOTH succeed.
+4. **dual-review** — producer runs first (defaults to Claude), then reviewer (Codex) re-validates against acceptance criteria with the producer's output as context. Task only completes on `VERDICT: PASS` from reviewer.
 
-## Body (markdown)
+## Resolution order
 
-```
-**Task:** <task title>
-**Status:** done | partial | blocked | failed
-**Time:** N min  ·  **Cost:** $X.XX  ·  **Continuations:** N
+`task.runtime` (per-task override) → `agent.preferredRuntime` (agent default) → `"claude"` (system fallback).
 
-## What changed
-- file:line — what was changed (one bullet per file)
-- file:line — ...
+Set per-task with `mc task "title" --runtime <mode>` or in the task body's `runtime` field.
 
-## What was verified
-- Test: `node scripts/team/test-X.js` — PASS (or output excerpt)
-- Behavior probe: `scripts/probes/Y.sh` — PASS
-- File readback: `sha256 of X = ...`
+## When to use each
 
-## Acceptance criteria (per task)
-- [x] Criterion 1 — met (cite evidence)
-- [x] Criterion 2 — met (cite evidence)
-- [ ] Criterion 3 — NOT met (explain)
+### claude (default)
+- Long-form synthesis: planning docs, exec decks, roadmaps, PLO/WLO design.
+- Open-ended research / qualitative analysis.
+- Anything requiring nuanced judgement, narrative flow, or stakeholder framing.
+- Tool-heavy multi-step work (Read, Edit, Write, Bash, WebFetch).
 
-## What's pending / blocked / open
-- (if blocked) Need decision: <question> — posted as decision-required (id: dec_xxx)
-- (if partial) Next step: <what would close it>
-- (if successful) — none —
+### codex
+- Tight code-edit loops: regex sweeps, mojibake hunts, link-rot patches, drift detection.
+- Quick refactors with clear acceptance criteria.
+- Single-file scripts and well-defined transformations.
+- When throughput matters more than long-context synthesis.
 
-## Notes (optional)
-- Anything surprising the reader should know.
-```
+### tandem (parallel cross-check)
+- Independent audits (governance-auditor) — two pairs of eyes catch what one misses.
+- QA passes (course-qa-engineer) — independent verdicts = better signal.
+- Any task where surfacing **disagreement** between the runtimes is itself the value.
+- Cost: 2× tokens per run, but parallel so latency is roughly max(claude, codex).
 
-## Hard rules
+### dual-review (sequential producer → reviewer)
+- Safety-critical changes: FERPA, sacred paths, sudoers, systemd unit files.
+- Reliability work: writePaths, snapshot retention, watchdog logic.
+- MindTap classifier work (gradable === true only).
+- Production course orchestration touching all 31 courses.
+- Reviewer reads relevant code itself; doesn't trust producer's summary.
+- Reviewer writes `VERDICT: PASS — <reason>` or `VERDICT: FAIL — <reason>`.
 
-1. **Status MUST match evidence.** "done" requires every acceptance criterion checked. Use "partial" if not. (This is the same trust failure class as Goal 6 — surface honesty inside MC.)
-2. **Cite file:line for changed files.** No "I made some changes to chat-server.js" — say "chat-server.js:8123-8145, replaced redact-retry with pre-spawn block."
-3. **Cite test output for verification.** No "tests pass." Say which test, paste the PASS line.
-4. **Never claim done without re-running acceptance criteria.** Goal 6's stop-ship rule applies to your own reports: fail-closed before "done."
-5. **Pending decisions go in /decisions, not buried in the report.** Subject of the inbox report mentions them; body cites the decision id.
+## Default by agent (preferredRuntime)
 
-## Anti-patterns
-- "I think this is working now" — claim or don't, with evidence.
-- 500-word narratives about what you tried — keep it to what changed + what was verified.
-- Burying a blocker in paragraph 5 — surface it in the subject line.
-- Listing 30 files changed without indicating which lines or why — group by criterion.
+| Agent                              | Runtime       | Why                                          |
+| ---------------------------------- | ------------- | -------------------------------------------- |
+| reliability-engineer               | dual-review   | safety-critical reliability                  |
+| monitor-engineer                   | dual-review   | monitors must be reliable                    |
+| encoding-cop                       | codex         | tight regex/text loops                       |
+| infra-engineer                     | dual-review   | systemd, security — must verify              |
+| roadmap-strategist                 | claude        | long-form planning + narrative               |
+| team-success-engineer              | claude        | qualitative + UX                             |
+| canvas-mindtap-specialist          | dual-review   | MindTap classifier (graded == true only)     |
+| session-resilience-engineer        | dual-review   | watchdog + continuation logic                |
+| exec-narrative-writer              | claude        | exec deck writing                            |
+| compliance-engineer                | dual-review   | FERPA stop-ship                              |
+| course-execution-engineer          | dual-review   | production course orchestration              |
+| governance-auditor                 | tandem        | independent audits                           |
+| curriculum-architect               | claude        | PLO/WLO + accreditation design               |
+| course-qa-engineer                 | tandem        | QA = independent verdicts                    |
+| course-maintenance-engineer        | codex         | link rot, drift — tight loops                |
+| accreditation-tracker              | claude        | research + synthesis                         |
 
-## Reader's quick scan (the test of a good report)
-The reader should answer these in 10 seconds:
-- Is it actually done? (status line)
-- What changed? (file:line list)
-- Was it verified? (test names + PASS)
-- What's pending? (the open section)
+## Override examples
 
-If they can't, the report failed.
+- One-off "rewrite the V2 reliability narrative": `mc task "..." --runtime claude` (override exec-narrative-writer to keep claude anyway).
+- Quick MindTap classifier sweep across 31 courses, low risk: `--runtime codex`.
+- Critical migration to ratify: leave default (dual-review).
 
-### mc CLI — Tools You Can Use From Bash
-# mc CLI — Tools Available From Your Bash Tool
+## Non-goals
 
-Every agent spawned by MC has the Bash tool available. The `mc` CLI is at `/usr/local/bin/mc`. Use it.
+- We do not split a single task across runtimes for different sub-steps. Pick one mode per task.
+- Codex has no per-run $ cost reporting; Codex-spawned runs show `cost=n/a`.
+- Tandem/dual-review do NOT use continuation chains. If a task is set to one of these modes and needs more turns, re-run.
 
-## When to use mc commands during your work
-
-- **Before claiming done**: `mc status` to see if other in-progress work might conflict.
-- **When stuck**: `mc decisions` to see if your blocker is already pending; `mc inbox --unread` to see if someone reported related state.
-- **For visibility**: `mc plan <substr>` to read the linked plan in less for your task's milestone.
-- **For governance**: `mc drift` to confirm your work is on-roadmap before continuing.
-- **For health context**: `mc health` to see if Meridian's underlying state is sane.
-
-## Capture
-- `mc jot "thought"` — quick brain dump while working. Use for ideas that aren't in scope of your current task. Don't expand scope; capture and continue.
-
-## When NOT to use
-- Don't use `mc decide` — only Braden answers decisions.
-- Don't use `mc task <title>` to create tasks during your session unless explicitly scoped — file as brain dump instead and let triage happen.
-- Don't run `mc sync` or `mc drift` to "see if anything's off" if it's not your task. governance-auditor owns those.
-
-## Common patterns
-
-```bash
-# At task start
-mc health | head -20                  # what's the state?
-mc plan <milestone-substr>            # read the plan
-
-# Mid-task, idea arrives
-mc jot "while in chat-server, noticed X — might be Goal 7 work"
-
-# Before claiming done
-mc status                             # verify nothing else changed
-# then run your acceptance-criterion tests
-```
-
-## What's NOT in the CLI yet
-- Playing/stopping spawns (use MC UI for now)
-- Updating tasks (use the API directly with vault session)
-- Editing skills/goals/Constitution (sacred — see Article V)
-
-### Course Lifecycle: Plan → Build → QA → Maintain
-# Course Lifecycle
-
-Meridian operates across five lifecycle phases. Most current work is in BUILD; the realized Meridian covers all five.
-
-## Phase 1: PLAN
-**Owner agent:** `curriculum-architect`
-**What it does:** PLO (Program Learning Outcome) + WLO (Weekly Learning Outcome) definition. Mapping outcomes to accreditation standards. Learning-experience design. Course sequencing within a program.
-**Inputs:** Program-level goals, accreditation requirements (see `skill_accreditation_landscape`), industry/professional standards.
-**Outputs:** Course design docs, WLO/PLO matrix, accreditation alignment crosswalk.
-**Handoff to BUILD:** Curriculum architect → canvas-mindtap-specialist with a structured design doc.
-
-## Phase 2: BUILD
-**Owner agents:** `canvas-mindtap-specialist`, `course-execution-engineer`
-**What it does:** Materialize the design into Canvas + MindTap. Activities, assessments, content, navigation. The current 31-course rebuild work lives here.
-**Inputs:** Course design from PLAN phase.
-**Outputs:** Live Canvas course + MindTap deep links. Phase 1-6 completion (see MBCC orchestration template).
-**Handoff to QA:** Built course → course-qa-engineer for readiness audit.
-
-## Phase 3: QA
-**Owner agent:** `course-qa-engineer`
-**What it does:** Readiness audit. WLO alignment verification (gradable=true classifier). Link validation. Accessibility check. Encoding invariant (UTF-8, no mojibake). Visual baseline. PLO crosswalk verification.
-**Inputs:** Built course.
-**Outputs:** QA report with pass/fail per criterion. Failed criteria → fix tasks back to BUILD.
-**Handoff to MAINTAIN:** QA-passed course → course-maintenance-engineer for ongoing monitoring.
-
-## Phase 4: MAINTAIN
-**Owner agent:** `course-maintenance-engineer`
-**What it does:** Continuous monitoring of in-flight courses. Link rot detection. Content drift (instructor edits reconciliation). Term-rollover (date refreshes, semester resets). Accreditation-driven updates when standards change. Industry currency (e.g., new ARRT exam content domain).
-**Inputs:** Live courses, accreditation change events (from accreditation-tracker), term schedule.
-**Outputs:** Maintenance task list per course, weekly/monthly. Drift reports to inbox.
-
-## Phase 5: RE-ACCREDIT (overlay, not sequential)
-**Owner agent:** `accreditation-tracker`
-**What it does:** Watch external accreditor publications + bulletins. Map standard changes to affected programs/courses. Propose updates. Generate evidence packets for site visits.
-**See:** `skill_accreditation_landscape`
-
-## Cross-phase patterns
-- A PLAN-phase decision (e.g., new PLO from accreditation change) triggers BUILD updates which trigger QA verification which feeds MAINTAIN watch lists.
-- A MAINTAIN-phase finding (broken link in 15 courses) can trigger BUILD fixes which trigger QA re-runs.
-- The cycle is continuous, not linear. PLAN and RE-ACCREDIT loop into BUILD/QA/MAINTAIN over the course of years.
-
-## Why this matters
-The team historically thinks of courses as "built once." The realized Meridian treats them as **operations** — continuously planned, built, audited, maintained, re-accredited. Build is the visible spike; everything else is the iceberg.
 
 ## Standard Operating Procedures
 1. Read `mission-control/data/ai-context.md` for current state

@@ -1,3 +1,4 @@
+/* objectives-hide-zero-progress */
 "use client";
 
 import { useState } from "react";
@@ -46,7 +47,7 @@ function MilestoneCard({ milestone, tasks }: { milestone: Goal; tasks: Task[] })
       {milestone.timeframe && <p className="text-xs text-muted-foreground">Target: {milestone.timeframe}</p>}
       <div className="flex items-center gap-3">
         <ProgressBar value={progress} />
-        <span className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">{completedCount}/{linkedTasks.length}</span>
+        <span className="text-xs text-muted-foreground whitespace-nowrap tabular-nums">{linkedTasks.length > 0 ? `${completedCount}/${linkedTasks.length}` : <span className="text-muted-foreground/40" title="No tasks linked yet">—</span>}</span>
       </div>
       {linkedTasks.length > 0 && (
         <div className="space-y-0.5 pt-1">

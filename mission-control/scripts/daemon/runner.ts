@@ -4,7 +4,7 @@ import path from "path";
 import { logger } from "./logger";
 import { loadConfig } from "./config";
 import { validateBinary, buildSafeEnv, scrubCredentials } from "./security";
-import type { SpawnOptions, SpawnResult, ClaudeOutputMeta, ClaudeUsage } from "./types";
+import type { SpawnOptions, SpawnResult, ClaudeOutputMeta, ClaudeUsage, CodexOutputMeta, CodexUsage, Runtime, CodexSandbox } from "./types";
 
 // tree-kill for killing process trees on Windows
 import treeKill from "tree-kill";
@@ -164,6 +164,58 @@ function findClaudeBinary(): ResolvedBinary {
   return { bin: "claude", prefixArgs: [], originalPath: "claude" };
 }
 
+// ─── Codex CLI Binary Detection ──────────────────────────────────────────────
+
+let cachedCodexBinary: ResolvedBinary | null = null;
+
+function findCodexBinary(): ResolvedBinary {
+  if (cachedCodexBinary) return cachedCodexBinary;
+
+  const candidates: string[] = [];
+  if (process.platform === "win32") {
+    const appData = process.env.APPDATA ?? "";
+    const localAppData = process.env.LOCALAPPDATA ?? "";
+    const userProfile = process.env.USERPROFILE ?? "";
+    candidates.push(
+      path.join(appData, "npm", "codex.cmd"),
+      path.join(appData, "npm", "codex"),
+      path.join(localAppData, "pnpm", "codex.cmd"),
+      path.join(localAppData, "pnpm", "codex"),
+      path.join(userProfile, ".local", "bin", "codex"),
+      path.join(userProfile, ".local", "bin", "codex.exe"),
+    );
+  } else {
+    const home = process.env.HOME ?? "";
+    candidates.push(
+      path.join(home, ".local", "bin", "codex"),
+      path.join(home, ".npm-global", "bin", "codex"),
+      "/usr/local/bin/codex",
+      "/usr/bin/codex",
+    );
+  }
+
+  for (const candidate of candidates) {
+    if (candidate && existsSync(candidate)) {
+      logger.info("runner", `Found codex at: ${candidate}`);
+      cachedCodexBinary = { bin: candidate, prefixArgs: [], originalPath: candidate };
+      return cachedCodexBinary;
+    }
+  }
+
+  try {
+    const cmd = process.platform === "win32" ? "where codex" : "which codex";
+    const result = execSync(cmd, { encoding: "utf-8", timeout: 5000 }).trim().split("\n")[0].trim();
+    if (result) {
+      logger.info("runner", `Found codex via PATH: ${result}`);
+      cachedCodexBinary = { bin: result, prefixArgs: [], originalPath: result };
+      return cachedCodexBinary;
+    }
+  } catch { /* not found */ }
+
+  logger.warn("runner", "Could not auto-detect codex binary. Install @openai/codex globally.");
+  return { bin: "codex", prefixArgs: [], originalPath: "codex" };
+}
+
 // ─── Claude Code Output Parser ───────────────────────────────────────────────
 
 /**
@@ -210,6 +262,101 @@ export function parseClaudeOutput(stdout: string): ClaudeOutputMeta {
   }
 }
 
+/**
+ * Parse Codex CLI's --json stdout (newline-delimited JSON events).
+ * Aggregates token_count events and captures last agent_message.
+ */
+export function parseCodexOutput(stdout: string): CodexOutputMeta {
+  const empty: CodexOutputMeta = {
+    totalCostUsd: null,
+    numTurns: null,
+    sessionId: null,
+    isError: false,
+    usage: null,
+    lastMessage: null,
+  };
+
+  const lines = stdout.split(/\r?\n/).filter((l) => l.trim().startsWith("{"));
+  if (lines.length === 0) return empty;
+
+  let sessionId: string | null = null;
+  let lastMessage: string | null = null;
+  let isError = false;
+  let numTurns = 0;
+  const usage: CodexUsage = { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0, reasoningOutputTokens: 0 };
+  let sawUsage = false;
+
+  for (const line of lines) {
+    let evt: Record<string, unknown>;
+    try { evt = JSON.parse(line) as Record<string, unknown>; } catch { continue; }
+    const type = typeof evt.type === "string" ? (evt.type as string) : "";
+
+    // thread.started / session.* — capture session id
+    if (type === "thread.started" || type === "session.created" || type === "session.started" || type === "session_started") {
+      const sid = evt.thread_id ?? evt.session_id;
+      if (typeof sid === "string") sessionId = sid;
+    }
+
+    // turn.completed — usage block
+    if (type === "turn.completed") {
+      const u = evt.usage as Record<string, unknown> | undefined;
+      if (u && typeof u === "object") {
+        sawUsage = true;
+        const inT = Number(u.input_tokens ?? u.prompt_tokens ?? 0);
+        const outT = Number(u.output_tokens ?? u.completion_tokens ?? 0);
+        const cached = Number(u.cached_input_tokens ?? u.cached_tokens ?? 0);
+        const reasoning = Number(u.reasoning_output_tokens ?? 0);
+        if (!Number.isNaN(inT)) usage.inputTokens += inT;
+        if (!Number.isNaN(outT)) usage.outputTokens += outT;
+        if (!Number.isNaN(cached)) usage.cachedInputTokens += cached;
+        if (!Number.isNaN(reasoning)) usage.reasoningOutputTokens += reasoning;
+      }
+      numTurns += 1;
+    }
+
+    // item.completed with item.type=agent_message — capture text
+    if (type === "item.completed") {
+      const item = evt.item as Record<string, unknown> | undefined;
+      if (item && typeof item === "object") {
+        const itype = typeof item.type === "string" ? (item.type as string) : "";
+        if (itype === "agent_message") {
+          const t = item.text ?? item.message;
+          if (typeof t === "string" && t.length > 0) lastMessage = t;
+        }
+      }
+    }
+
+    // legacy event shapes (defensive)
+    if (type === "agent_message" || type === "agent_response") {
+      const m = evt.message ?? evt.text;
+      if (typeof m === "string") lastMessage = m;
+    }
+    if (type === "token_count" || type === "token_counts") {
+      sawUsage = true;
+      const inT = Number(evt.input_tokens ?? evt.prompt_tokens ?? 0);
+      const outT = Number(evt.output_tokens ?? evt.completion_tokens ?? 0);
+      const cached = Number(evt.cached_input_tokens ?? evt.cached_tokens ?? 0);
+      const reasoning = Number(evt.reasoning_output_tokens ?? 0);
+      if (!Number.isNaN(inT)) usage.inputTokens += inT;
+      if (!Number.isNaN(outT)) usage.outputTokens += outT;
+      if (!Number.isNaN(cached)) usage.cachedInputTokens += cached;
+      if (!Number.isNaN(reasoning)) usage.reasoningOutputTokens += reasoning;
+    }
+    if (type === "error") {
+      isError = true;
+    }
+  }
+
+  return {
+    totalCostUsd: null,
+    numTurns: numTurns > 0 ? numTurns : null,
+    sessionId,
+    isError,
+    usage: sawUsage ? usage : null,
+    lastMessage,
+  };
+}
+
 // ─── Agent Runner ────────────────────────────────────────────────────────────
 
 export class AgentRunner {
@@ -224,7 +371,8 @@ export class AgentRunner {
    * Returns when the process exits or times out.
    */
   async spawnAgent(opts: SpawnOptions): Promise<SpawnResult & { pid: number }> {
-    const resolved = findClaudeBinary();
+    const runtime: Runtime = opts.runtime ?? "claude";
+    const resolved = runtime === "codex" ? findCodexBinary() : findClaudeBinary();
 
     if (!validateBinary(resolved.originalPath)) {
       throw new Error(`Security: binary "${resolved.originalPath}" is not in the allowed list`);
@@ -232,24 +380,38 @@ export class AgentRunner {
 
     // Build args array (NOT string interpolation — prevents shell injection)
     // prefixArgs contains the JS entry point when spawning via node.exe
-    const args: string[] = [
-      ...resolved.prefixArgs,
-      "-p", opts.prompt,
-      "--output-format", "json",
-      "--max-turns", String(opts.maxTurns),
-    ];
+    const args: string[] = [...resolved.prefixArgs];
 
-    if (opts.skipPermissions) {
-      args.push("--dangerously-skip-permissions");
-      logger.security("runner", "Spawning with --dangerously-skip-permissions");
-    } else if (opts.allowedTools && opts.allowedTools.length > 0) {
-      args.push("--allowedTools", ...opts.allowedTools);
-      logger.info("runner", `Allowed tools: ${opts.allowedTools.join(", ")}`);
+    if (runtime === "codex") {
+      const sandbox: CodexSandbox = opts.codexSandbox ?? "danger-full-access";
+      args.push(
+        "exec",
+        "--cd", opts.cwd || this.cwd,
+        "-s", sandbox,
+        "--skip-git-repo-check",
+        "--json",
+      );
+      if (opts.codexModel) args.push("-m", opts.codexModel);
+      if (sandbox === "danger-full-access") args.push("--dangerously-bypass-approvals-and-sandbox");
+      args.push(opts.prompt);
+      logger.info("runner", `Codex spawn — sandbox=${sandbox} model=${opts.codexModel ?? "(default)"}`);
+    } else {
+      args.push(
+        "-p", opts.prompt,
+        "--output-format", "json",
+      );
+      if (opts.skipPermissions) {
+        args.push("--dangerously-skip-permissions");
+        logger.security("runner", "Spawning with --dangerously-skip-permissions");
+      } else if (opts.allowedTools && opts.allowedTools.length > 0) {
+        args.push("--allowedTools", ...opts.allowedTools);
+        logger.info("runner", `Allowed tools: ${opts.allowedTools.join(", ")}`);
+      }
     }
 
     const safeEnv = buildSafeEnv({ agentTeams: opts.agentTeams });
 
-    logger.debug("runner", `Spawning: ${resolved.bin} ${resolved.prefixArgs.length ? resolved.prefixArgs[0] + " " : ""}-p "<prompt>" --max-turns ${opts.maxTurns}`);
+    logger.debug("runner", `Spawning: ${resolved.bin} ${resolved.prefixArgs.length ? resolved.prefixArgs[0] + " " : ""}${runtime === "codex" ? "exec <prompt>" : "-p \"<prompt>\""}`);
     logger.debug("runner", `CWD: ${opts.cwd || this.cwd}`);
 
     return new Promise<SpawnResult & { pid: number }>((resolve) => {
@@ -336,9 +498,9 @@ export class AgentRunner {
 
         const binPath = resolved.originalPath;
         if (err.message.includes("ENOENT")) {
-          logger.error("runner", `Claude binary not found (${binPath}). Set "claudeBinaryPath" in daemon-config.json or install Claude Code globally: npm i -g @anthropic-ai/claude-code`);
-          // Clear cached path so next attempt retries detection
-          cachedBinary = null;
+          const which = runtime === "codex" ? "Codex" : "Claude";
+          logger.error("runner", `${which} binary not found (${binPath}). For codex: npm i -g @openai/codex. For claude: npm i -g @anthropic-ai/claude-code`);
+          if (runtime === "codex") cachedCodexBinary = null; else cachedBinary = null;
         } else {
           logger.error("runner", `Spawn error: ${err.message}`);
         }
@@ -347,7 +509,9 @@ export class AgentRunner {
           exitCode: 1,
           stdout: "",
           stderr: err.message.includes("ENOENT")
-            ? `Claude binary not found. Install Claude Code (npm i -g @anthropic-ai/claude-code) or set "claudeBinaryPath" in Daemon config.`
+            ? (runtime === "codex"
+                ? `Codex binary not found. Install Codex CLI: npm i -g @openai/codex`
+                : `Claude binary not found. Install Claude Code (npm i -g @anthropic-ai/claude-code) or set "claudeBinaryPath" in Daemon config.`)
             : scrubCredentials(err.message),
           timedOut: false,
         });

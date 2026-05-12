@@ -4,8 +4,15 @@ import path from "path";
 import { mutateFieldMissions, mutateActivityLog } from "@/lib/data";
 import { clear as clearVaultSession } from "@/lib/vault-session";
 import { addFieldActivityEvent } from "@/lib/field-ops-activity";
+import { requireOwner } from "@/lib/owner-guard";
 
-export async function POST() {
+export async function POST(request: Request) {
+  // A5-HIGH-2: Emergency stop is high-impact; require owner auth (master password or vault session)
+  let body: Record<string, unknown> = {};
+  try { body = await request.clone().json(); } catch { /* empty body OK if vault session active */ }
+  const authError = await requireOwner(body);
+  if (authError) return authError;
+
   const results = {
     daemonStopped: false,
     missionsPaused: 0,

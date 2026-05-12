@@ -15,6 +15,7 @@ const actorEnum = z.string().min(1).max(50);
 const messageTypeEnum = z.enum(["delegation", "report", "question", "update", "approval"]);
 const messageStatusEnum = z.enum(["unread", "read", "archived"]);
 const decisionStatusEnum = z.enum(["pending", "answered"]);
+const runtimeEnum = z.enum(["claude", "codex", "tandem", "dual-review"]);
 const eventTypeEnum = z.enum([
   "task_created",
   "task_updated",
@@ -93,6 +94,8 @@ export const taskCreateSchema = z.object({
   importance: importanceEnum.optional().default("not-important"),
   urgency: urgencyEnum.optional().default("not-urgent"),
   kanban: kanbanEnum.optional().default("not-started"),
+  runtime: runtimeEnum.optional(),
+  codexModel: z.string().max(80).optional(),
   projectId: z.string().nullable().optional().default(null),
   milestoneId: z.string().nullable().optional().default(null),
   assignedTo: agentRoleEnum.nullable().optional().default(null),
@@ -107,7 +110,7 @@ export const taskCreateSchema = z.object({
   comments: z.array(commentSchema).max(LIMITS.MAX_COMMENTS).optional().default([]),
   tags: z.array(z.string().max(LIMITS.TAG)).max(LIMITS.MAX_TAGS).optional().default([]),
   notes: z.string().max(LIMITS.NOTES).optional().default(""),
-  dueDate: z.string().max(30).nullable().optional().default(null),
+  dueDate: z.string().max(30).nullable().optional().default(null).refine((v) => v === null || v === undefined || !isNaN(Date.parse(v)), { message: "dueDate must be a valid ISO date string or null" }),
   deletedAt: z.string().nullable().optional().default(null),
 });
 
@@ -118,6 +121,8 @@ export const taskUpdateSchema = z.object({
   importance: importanceEnum.optional(),
   urgency: urgencyEnum.optional(),
   kanban: kanbanEnum.optional(),
+  runtime: runtimeEnum.optional(),
+  codexModel: z.string().max(80).optional(),
   projectId: z.string().nullable().optional(),
   milestoneId: z.string().nullable().optional(),
   assignedTo: agentRoleEnum.nullable().optional(),
@@ -160,6 +165,7 @@ export const goalUpdateSchema = z.object({
   status: goalStatusEnum.optional(),
   milestones: z.array(z.string()).max(LIMITS.MAX_MILESTONES).optional(),
   tasks: z.array(z.string()).max(LIMITS.MAX_TASKS).optional(),
+  tags: z.array(z.string().max(LIMITS.TAG)).max(LIMITS.MAX_TAGS).optional(),
   deletedAt: z.string().nullable().optional(),
 });
 
@@ -278,6 +284,7 @@ export const agentCreateSchema = z.object({
   capabilities: z.array(z.string().max(100)).max(50).optional().default([]),
   skillIds: z.array(z.string().max(100)).max(50).optional().default([]),
   status: agentStatusEnum.optional().default("active"),
+  preferredRuntime: runtimeEnum.optional(),
 });
 
 export const agentUpdateSchema = z.object({
@@ -289,6 +296,7 @@ export const agentUpdateSchema = z.object({
   capabilities: z.array(z.string().max(100)).max(50).optional(),
   skillIds: z.array(z.string().max(100)).max(50).optional(),
   status: agentStatusEnum.optional(),
+  preferredRuntime: runtimeEnum.optional(),
 });
 
 // ─── Skill schemas ──────────────────────────────────────────────────────────
@@ -300,6 +308,7 @@ export const skillCreateSchema = z.object({
   content: z.string().max(50000).optional().default(""),
   agentIds: z.array(z.string().max(50)).max(20).optional().default([]),
   tags: z.array(z.string().max(LIMITS.TAG)).max(LIMITS.MAX_TAGS).optional().default([]),
+  preferredRuntime: runtimeEnum.optional(),
 });
 
 export const skillUpdateSchema = z.object({
@@ -309,6 +318,7 @@ export const skillUpdateSchema = z.object({
   content: z.string().max(50000).optional(),
   agentIds: z.array(z.string().max(50)).max(20).optional(),
   tags: z.array(z.string().max(LIMITS.TAG)).max(LIMITS.MAX_TAGS).optional(),
+  preferredRuntime: runtimeEnum.optional(),
 });
 
 // ─── Daemon Config schemas ─────────────────────────────────────────────────────
@@ -335,7 +345,6 @@ export const daemonConfigUpdateSchema = z.object({
     scheduleEntrySchema
   ).optional(),
   execution: z.object({
-    maxTurns: z.number().int().min(1).max(100),
     timeoutMinutes: z.number().int().min(1).max(120),
     retries: z.number().int().min(0).max(5),
     retryDelayMinutes: z.number().int().min(1).max(30),
@@ -344,10 +353,9 @@ export const daemonConfigUpdateSchema = z.object({
     agentTeams: z.boolean(),
     claudeBinaryPath: z.string().nullable(),
     maxTaskContinuations: z.number().int().min(0).max(5).optional(),
-  }).optional(),
+  }).strict().optional(),
   inbox: z.object({
     maxContinuations: z.number().int().min(0).max(5),
-    maxTurnsPerSession: z.number().int().min(5).max(100),
     timeoutPerSessionMinutes: z.number().int().min(5).max(60),
   }).optional(),
   fieldOps: z.object({

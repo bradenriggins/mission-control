@@ -23,7 +23,6 @@ const DEFAULT_CONFIG: DaemonConfig = {
     weeklyReview: { enabled: true, cron: "0 17 * * 5", command: "weekly-review" },
   },
   execution: {
-    maxTurns: 25,
     timeoutMinutes: 30,
     retries: 1,
     retryDelayMinutes: 5,
@@ -35,7 +34,6 @@ const DEFAULT_CONFIG: DaemonConfig = {
   },
   inbox: {
     maxContinuations: 2,
-    maxTurnsPerSession: 25,
     timeoutPerSessionMinutes: 15,
   },
 };
@@ -83,9 +81,6 @@ function validateConfig(config: unknown): DaemonConfig {
   // Merge execution
   if (c.execution && typeof c.execution === "object") {
     const ex = c.execution as Record<string, unknown>;
-    if (typeof ex.maxTurns === "number" && ex.maxTurns >= 1 && ex.maxTurns <= 100) {
-      result.execution.maxTurns = ex.maxTurns;
-    }
     if (typeof ex.timeoutMinutes === "number" && ex.timeoutMinutes >= 1 && ex.timeoutMinutes <= 120) {
       result.execution.timeoutMinutes = ex.timeoutMinutes;
     }
@@ -122,9 +117,6 @@ function validateConfig(config: unknown): DaemonConfig {
     const inbox = c.inbox as Record<string, unknown>;
     if (typeof inbox.maxContinuations === "number" && inbox.maxContinuations >= 0 && inbox.maxContinuations <= 5) {
       result.inbox.maxContinuations = inbox.maxContinuations;
-    }
-    if (typeof inbox.maxTurnsPerSession === "number" && inbox.maxTurnsPerSession >= 5 && inbox.maxTurnsPerSession <= 100) {
-      result.inbox.maxTurnsPerSession = inbox.maxTurnsPerSession;
     }
     if (typeof inbox.timeoutPerSessionMinutes === "number" && inbox.timeoutPerSessionMinutes >= 5 && inbox.timeoutPerSessionMinutes <= 60) {
       result.inbox.timeoutPerSessionMinutes = inbox.timeoutPerSessionMinutes;

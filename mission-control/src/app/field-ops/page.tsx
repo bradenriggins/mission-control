@@ -36,7 +36,7 @@ import { MissionFormDialog } from "@/components/field-ops/mission-form-dialog";
 import { FinancialOverviewCard } from "@/components/field-ops/financial-overview-card";
 import { GettingStartedCard } from "@/components/field-ops/getting-started-card";
 import { apiFetch } from "@/lib/api-client";
-import { showSuccess, showError } from "@/lib/toast";
+import { showSuccess } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { useProjects } from "@/hooks/use-data";
 import type {
@@ -401,72 +401,29 @@ export default function FieldOpsPage() {
       />
 
       {/* Stats Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Rocket className="h-3.5 w-3.5" />
-              Active Missions
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{activeMissions.length}</div>
-          </CardContent>
-        </Card>
-
-        <Link href="/field-ops/approvals">
-          <Card className={cn(
-            "transition-all hover:border-primary/30 cursor-pointer",
-            pendingApprovals > 0 && "ring-1 ring-amber-500/30",
-          )}>
-            <CardHeader className="pb-2">
-              <CardDescription className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" />
-                Pending Approvals
-              </CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="text-2xl font-bold">
-                {pendingApprovals}
-                {pendingApprovals > 0 && (
-                  <span className="ml-2 inline-block h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
-                )}
-              </div>
-              {pendingApprovals > 0 && (
-                <p className="text-xs text-amber-400 mt-0.5">Click to review →</p>
-              )}
-            </CardContent>
-          </Card>
+      {/* fops-distilled-stats */}
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-2 py-2 text-sm tabular-nums">
+        <span className="flex items-center gap-2">
+          <Rocket className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="font-semibold">{activeMissions.length}</span>
+          <span className="text-muted-foreground">active missions</span>
+        </span>
+        <Link href="/field-ops/approvals" className={cn("group flex items-center gap-2 hover:text-foreground transition-colors", pendingApprovals > 0 && "text-amber-400")}>
+          <Clock className="h-3.5 w-3.5 text-muted-foreground group-hover:text-amber-400" />
+          <span className="font-semibold">{pendingApprovals}</span>
+          <span className="text-muted-foreground group-hover:text-amber-400/70">pending approvals</span>
+          {pendingApprovals > 0 && <span className="ml-0.5 inline-block h-1.5 w-1.5 rounded-full bg-amber-500 animate-pulse" />}
         </Link>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <Globe className="h-3.5 w-3.5" />
-              Services
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{connectedServicesCount}</div>
-            {savedServicesCount > 0 && (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                +{savedServicesCount} saved (pending setup)
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription className="flex items-center gap-1.5">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Completed This Week
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{completedThisWeek}</div>
-          </CardContent>
-        </Card>
+        <span className="flex items-center gap-2">
+          <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="font-semibold">{connectedServicesCount}</span>
+          <span className="text-muted-foreground">services{savedServicesCount > 0 && ` · +${savedServicesCount} saved`}</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <CheckCircle2 className="h-3.5 w-3.5 text-muted-foreground" />
+          <span className="font-semibold">{completedThisWeek}</span>
+          <span className="text-muted-foreground">completed this week</span>
+        </span>
       </div>
 
       {/* Financial Overview */}

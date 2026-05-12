@@ -15,7 +15,6 @@
 
 import type {
   ServiceAdapter,
-  AdapterContext,
   AdapterResult,
   PayloadValidation,
   HealthCheckResult,
@@ -46,11 +45,11 @@ const stripeAdapter: ServiceAdapter = {
   name: "Stripe",
   supportedOperations: [], // Health check only for now
 
-  validatePayload(_payload: Record<string, unknown>): PayloadValidation {
+  validatePayload(): PayloadValidation {
     return { valid: false, errors: ["Stripe adapter does not support task execution yet."] };
   },
 
-  async execute(_ctx: AdapterContext): Promise<AdapterResult> {
+  async execute(): Promise<AdapterResult> {
     return {
       success: false,
       data: {},

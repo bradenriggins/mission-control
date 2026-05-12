@@ -94,7 +94,7 @@ export function enforcePromptLimit(prompt: string): string {
 
 // ─── Spawn Safety ────────────────────────────────────────────────────────────
 
-const ALLOWED_BINARIES = ["claude", "claude.cmd", "claude.exe"];
+const ALLOWED_BINARIES = ["claude", "claude.cmd", "claude.exe", "codex", "codex.cmd", "codex.exe"];
 
 /**
  * Validate that only the Claude binary is being spawned.

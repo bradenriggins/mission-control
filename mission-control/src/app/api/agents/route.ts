@@ -64,6 +64,7 @@ export async function POST(request: Request) {
       capabilities: body.capabilities,
       skillIds: body.skillIds,
       status: body.status,
+      preferredRuntime: body.preferredRuntime ?? undefined,
       createdAt: now,
       updatedAt: now,
     };

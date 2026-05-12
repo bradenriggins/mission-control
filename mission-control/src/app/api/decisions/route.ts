@@ -83,6 +83,11 @@ export async function PUT(request: Request) {
   if (!validation.success) return validation.error;
   const body = validation.data;
 
+    // A5-MED-9: clear answeredAt when reverting to pending
+  if (body.status === "pending") {
+    (body as Record<string, unknown>).answeredAt = null;
+    (body as Record<string, unknown>).answer = null;
+  }
   const result = await mutateDecisions(async (data) => {
     const idx = data.decisions.findIndex((d) => d.id === body.id);
     if (idx === -1) return null;

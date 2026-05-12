@@ -145,7 +145,7 @@ Fail-closed BEFORE Claude spawn. No redact-then-spawn pattern for real student d
 - A specific test passing or failing: `node scripts/team/test-xxx.js PASS` or `FAIL`
 - File path + line number: `chat-server.js:1234`
 - Commit SHA: `408a9c9`
-- Audit ledger entry: `state/audit/job-<id>.json`
+- Audit ledger entry: `state/activity/<date>.jsonl — events for job <id>.json`
 - Behavior probe output: `state/probes/encoding-invariant-2026-05-11.jsonl`
 
 ## What does NOT count
@@ -173,8 +173,8 @@ Next: continue running; auto-completes after 720 consecutive hourly PASS=9.
 
 **Canonical doc:** `/var/lib/mission-control/docs/CONSTITUTION.md`
 
-## The constitutional question
-Whenever in doubt: **"Does this make one of the 9 long-term goals more true, or less true?"**
+## The constitutional question (now 10 long-term goals, not 9)
+Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or less true?"**
 
 ## Article III — Sacred rules (mechanical enforcement)
 - S1: No student PII to Claude. Ever. (`skill_no_pii_to_claude`)
@@ -222,7 +222,7 @@ Daemon stops itself + alerts inbox on: doctrine hash mismatch, sacred path modif
 - Tier 5 (MC self-improvement) — capped at 20% weekly.
 
 ## Article X — The MC budget
-≥60% completed work ladders to Goals 1, 2, 6, 7, 8. ≤20% MC self-improvement. ≤20% exec/institutional.
+≥60% completed work ladders to Goals 1, 2, 6, 7, 8, 9. ≤20% MC self-improvement. ≤20% exec/institutional.
 
 ## Default behavior under uncertainty
 - When in doubt → post `decision-required`.
@@ -338,79 +338,6 @@ Meridian operates across five lifecycle phases. Most current work is in BUILD; t
 ## Why this matters
 The team historically thinks of courses as "built once." The realized Meridian treats them as **operations** — continuously planned, built, audited, maintained, re-accredited. Build is the visible spike; everything else is the iceberg.
 
-### Accreditation Landscape (CHCP)
-# Accreditation Landscape — CHCP
-
-**STATUS: SKELETON.** This skill captures the *structure* of accreditation tracking. The *specifics* (which accreditors, which programs they govern, which standards apply) need Braden input — see the pending decision `accreditors-in-scope`.
-
-## Categories of external standards Meridian tracks
-
-### A. Institutional accreditation
-Governs CHCP as an institution. Probably one of:
-- **ABHES** (Accrediting Bureau of Health Education Schools) — common for allied-health career colleges
-- **ACCSC** (Accrediting Commission of Career Schools and Colleges) — alternative
-- **COE** (Council on Occupational Education) — alternative
-
-Affects: institutional policies, financial aid eligibility, transferability.
-
-### B. Programmatic accreditation
-Per-program bodies. Varies by program:
-- **CAAHEP** (Commission on Accreditation of Allied Health Education Programs) — many allied-health programs
-- **ARRT** (American Registry of Radiologic Technologists) — radiography
-- **NCCAOM** (Acupuncture & Oriental Medicine) — if applicable
-- **NHA** (National Healthcareer Association) — credential alignment for many programs
-- **NAACLS** (medical lab science) — if applicable
-- **ACEN / CCNE** (nursing) — if nursing programs exist
-- **ABHES programmatic** — for specific health programs under ABHES
-
-Affects: program-level learning outcomes, hours requirements, equipment/lab specs, clinical hours.
-
-### C. State regulators
-- State workforce / vocational commissions (varies by state CHCP operates in)
-- Texas Workforce Commission if Texas
-- State boards of nursing / health for licensure-track programs
-
-Affects: program approval, clock-hour reporting, student records retention.
-
-### D. Federal compliance
-- Department of Education (Title IV financial aid eligibility, gainful employment, 90/10 rule)
-- HEA (Higher Education Act) compliance
-
-Affects: financial aid certification, federal reporting, audit triggers.
-
-### E. Industry alignments (informal but tracked)
-- Industry certification bodies (NHA exams, ARRT exams, specialty boards)
-- Employer expectations (clinical site partners, hospitals)
-
-Affects: curriculum currency, exam-prep coverage, externship requirements.
-
-## What "tracking" means operationally
-
-For each accreditor/regulator:
-1. **Identify** — which programs/courses are governed by this body.
-2. **Subscribe** — bulletins, standards-update feeds, newsletters, member portals.
-3. **Watch cadence** — quarterly poll at minimum; immediate alert on stated changes.
-4. **Map impact** — when a standard changes, which courses/PLO/WLO are affected.
-5. **Propose updates** — accreditation-tracker generates an impact report + draft change list; routes to curriculum-architect or course-execution-engineer.
-6. **Evidence trail** — every standard → every course mapping is recorded for site visits.
-
-## Watch protocol (placeholder)
-- RSS / email subscription to each accreditor's news feed.
-- Quarterly manual review of standards documents.
-- Annual full re-crosswalk of programs to standards.
-- Pre-visit comprehensive audit when site visit is scheduled.
-
-## Storage
-- `state/accreditation/accreditors.json` — registry of accreditors + program mappings
-- `state/accreditation/standards/<accreditor-id>/<version>.json` — versioned standards
-- `state/accreditation/changes/<date>-<accreditor-id>.md` — change events with impact analysis
-- `state/accreditation/crosswalks/<program-id>.json` — program-to-standard mappings
-
-## Hard rules
-1. **Never reproduce accreditor standards verbatim** — copyright. Summarize + cite.
-2. **FERPA-bound** — cohort outcomes for site visits are education records; pseudonymize per skill_no_pii_to_claude.
-3. **Standard changes are HIGH-priority inbox** — surface as decision-required, not buried in digests.
-
 ### WLO ↔ PLO ↔ Accreditation Mapping
 # Learning-Outcome Mapping
 
@@ -471,54 +398,83 @@ Each PLO maps up to ≥1 accreditation standard. So traversal is complete:
 - Activities that aren't `gradable=true` claiming to cover WLO (Rule 46 violation).
 - "Scorable" or "weighted" substring matches in classifier code (Rule 46 violation).
 
-### Course Maintenance Doctrine
-# Course Maintenance Doctrine
+### skill_runtime_routing
+# Skill: Runtime Routing — when to use Claude vs Codex vs tandem vs dual-review
 
-A course is never finished. It needs continuous monitoring after launch.
+Mission Control supports four runtime backends per task:
 
-## What decays
-1. **Links rot** — external URLs go 404, partner content moves, accreditor pages restructure.
-2. **Content drifts** — industry practice changes (new exam content, new clinical guidelines, new equipment).
-3. **Instructor edits accumulate** — small changes by instructors over terms create canon-drift from the master.
-4. **Term resets break state** — dates, due dates, prerequisite checks, Cengage deep links sometimes lose binding.
-5. **Accreditation standards shift** — see `skill_accreditation_landscape`. Standards change between course launches and re-accreditation cycles.
-6. **PLO/WLO traceability degrades** — instructors add assessments without WLO mapping; coverage matrix decays.
+1. **claude** (default) — single Claude Code session.
+2. **codex** — single Codex CLI session (`/usr/bin/codex exec --json`).
+3. **tandem** — Claude + Codex in PARALLEL on the same prompt; both results compared against acceptance criteria. Task only marks complete if BOTH succeed.
+4. **dual-review** — producer runs first (defaults to Claude), then reviewer (Codex) re-validates against acceptance criteria with the producer's output as context. Task only completes on `VERDICT: PASS` from reviewer.
 
-## Monitoring cadence (proposed)
-- **Daily**: link rot detection (automated probe of all URLs in active courses; report broken links to inbox).
-- **Weekly**: instructor-edit drift report (diff master vs live; flag deltas).
-- **Monthly**: WLO coverage re-run (gradable=true classifier; check matrix integrity).
-- **Per term**: full date/state rollover audit before term start.
-- **Quarterly**: industry-currency check (compare WLO content with current industry/exam standards).
-- **Per accreditation event**: scoped course audit when standards change.
+## Resolution order
 
-## What gets fixed automatically vs escalated
-**Auto-fix** (safe + reversible):
-- Date refreshes for known patterns (term start/end dates from canonical source).
-- Link replacements where the new URL is known (302 redirects).
-- Numbering corrections per the W.4/W.5 rule.
+`task.runtime` (per-task override) → `agent.preferredRuntime` (agent default) → `"claude"` (system fallback).
 
-**Always escalate** (judgment required):
-- Content updates from accreditation changes.
-- Instructor edits that conflict with master canon (decision: keep instructor change? revert to master? branch?).
-- Broken external content with no obvious replacement.
-- WLO/PLO mapping changes.
+Set per-task with `mc task "title" --runtime <mode>` or in the task body's `runtime` field.
 
-## Storage
-- Maintenance findings: `state/maintenance/findings/<date>-<course-id>.md`
-- Per-course health: `state/maintenance/health/<course-id>.json` (last-scan, broken-link count, drift count, etc.)
-- Auto-fix log: `state/maintenance/auto-fixes/<date>.jsonl` (auditable trail)
+## When to use each
 
-## Hard rules
-1. **Verify-after-write** (Goal 6 invariant) applies to every maintenance auto-fix.
-2. **Never auto-revert an instructor edit** — escalate the conflict.
-3. **Encoding invariant** applies — date refreshes must not introduce mojibake (Round 2 lesson).
-4. **Master canon** still under strict protection (Canvas masters; MindTap masters were already deleted — see project memory).
+### claude (default)
+- Long-form synthesis: planning docs, exec decks, roadmaps, PLO/WLO design.
+- Open-ended research / qualitative analysis.
+- Anything requiring nuanced judgement, narrative flow, or stakeholder framing.
+- Tool-heavy multi-step work (Read, Edit, Write, Bash, WebFetch).
 
-## Reporter format
-Maintenance reports follow `skill_agent_report_format`:
-- `[done|partial|blocked|failed] Course health: <course-id>`
-- Body: what was checked, what was found, what was fixed, what was escalated.
+### codex
+- Tight code-edit loops: regex sweeps, mojibake hunts, link-rot patches, drift detection.
+- Quick refactors with clear acceptance criteria.
+- Single-file scripts and well-defined transformations.
+- When throughput matters more than long-context synthesis.
+
+### tandem (parallel cross-check)
+- Independent audits (governance-auditor) — two pairs of eyes catch what one misses.
+- QA passes (course-qa-engineer) — independent verdicts = better signal.
+- Any task where surfacing **disagreement** between the runtimes is itself the value.
+- Cost: 2× tokens per run, but parallel so latency is roughly max(claude, codex).
+
+### dual-review (sequential producer → reviewer)
+- Safety-critical changes: FERPA, sacred paths, sudoers, systemd unit files.
+- Reliability work: writePaths, snapshot retention, watchdog logic.
+- MindTap classifier work (gradable === true only).
+- Production course orchestration touching all 31 courses.
+- Reviewer reads relevant code itself; doesn't trust producer's summary.
+- Reviewer writes `VERDICT: PASS — <reason>` or `VERDICT: FAIL — <reason>`.
+
+## Default by agent (preferredRuntime)
+
+| Agent                              | Runtime       | Why                                          |
+| ---------------------------------- | ------------- | -------------------------------------------- |
+| reliability-engineer               | dual-review   | safety-critical reliability                  |
+| monitor-engineer                   | dual-review   | monitors must be reliable                    |
+| encoding-cop                       | codex         | tight regex/text loops                       |
+| infra-engineer                     | dual-review   | systemd, security — must verify              |
+| roadmap-strategist                 | claude        | long-form planning + narrative               |
+| team-success-engineer              | claude        | qualitative + UX                             |
+| canvas-mindtap-specialist          | dual-review   | MindTap classifier (graded == true only)     |
+| session-resilience-engineer        | dual-review   | watchdog + continuation logic                |
+| exec-narrative-writer              | claude        | exec deck writing                            |
+| compliance-engineer                | dual-review   | FERPA stop-ship                              |
+| course-execution-engineer          | dual-review   | production course orchestration              |
+| governance-auditor                 | tandem        | independent audits                           |
+| curriculum-architect               | claude        | PLO/WLO + accreditation design               |
+| course-qa-engineer                 | tandem        | QA = independent verdicts                    |
+| course-maintenance-engineer        | codex         | link rot, drift — tight loops                |
+| accreditation-tracker              | claude        | research + synthesis                         |
+
+## Override examples
+
+- One-off "rewrite the V2 reliability narrative": `mc task "..." --runtime claude` (override exec-narrative-writer to keep claude anyway).
+- Quick MindTap classifier sweep across 31 courses, low risk: `--runtime codex`.
+- Critical migration to ratify: leave default (dual-review).
+
+## Non-goals
+
+- We do not split a single task across runtimes for different sub-steps. Pick one mode per task.
+- Codex has no per-run $ cost reporting; Codex-spawned runs show `cost=n/a`.
+- Tandem/dual-review do NOT use continuation chains. If a task is set to one of these modes and needs more turns, re-run.
+
 
 ## Standard Operating Procedures
 1. Read `mission-control/data/ai-context.md` for current state

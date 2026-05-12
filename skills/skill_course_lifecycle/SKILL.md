@@ -1,3 +1,5 @@
+# Course Lifecycle: Plan → Build → QA → Maintain
+
 ---
 name: skill_course_lifecycle
 description: >

@@ -288,9 +288,11 @@ export async function POST(request: Request) {
       comments: body.comments,
       tags: body.tags,
       notes: body.notes,
+      runtime: body.runtime,
+      codexModel: body.codexModel,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
-      dueDate: null,
+      dueDate: body.dueDate ?? null,
       completedAt: null,
       deletedAt: null,
     };

@@ -67,12 +67,6 @@ interface SpendSummary {
   byService: Record<string, { today: number; week: number; month: number }>;
 }
 
-interface SafetyLimitsResponse {
-  global: GlobalBudget;
-  services: ServiceLimit[];
-  spendLog: SpendLogEntry[];
-  spendSummary: SpendSummary;
-}
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 

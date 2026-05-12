@@ -16,7 +16,6 @@ export interface DaemonConfig {
   };
   schedule: Record<string, ScheduleEntry>;
   execution: {
-    maxTurns: number;
     timeoutMinutes: number;
     retries: number;
     retryDelayMinutes: number;
@@ -28,7 +27,6 @@ export interface DaemonConfig {
   };
   inbox: {
     maxContinuations: number;
-    maxTurnsPerSession: number;
     timeoutPerSessionMinutes: number;
   };
   fieldOps?: {
@@ -101,15 +99,26 @@ export interface DaemonStatus {
 
 // ─── Runner Types ────────────────────────────────────────────────────────────
 
+/** Runtime backend that executes a task prompt. */
+export type Runtime = "claude" | "codex";
+
+/** Codex sandbox modes (mirrors `codex exec -s <mode>`). */
+export type CodexSandbox = "read-only" | "workspace-write" | "danger-full-access";
+
 export interface SpawnOptions {
   prompt: string;
-  maxTurns: number;
   timeoutMinutes: number;
   skipPermissions: boolean;
   allowedTools?: string[];
   agentTeams?: boolean;
   cwd: string;
   onSpawned?: (pid: number) => void;
+  /** Which runtime to spawn. Defaults to "claude". */
+  runtime?: Runtime;
+  /** Codex model name. Defaults to undefined (codex picks). */
+  codexModel?: string;
+  /** Codex sandbox mode. Defaults to "danger-full-access" (we are externally sandboxed by systemd). */
+  codexSandbox?: CodexSandbox;
 }
 
 export interface SpawnResult {
@@ -173,10 +182,28 @@ export interface ClaudeUsage {
 export interface ClaudeOutputMeta {
   totalCostUsd: number | null;
   numTurns: number | null;
-  subtype: string | null;    // "success" | "error_max_turns" | "error_timeout"
+  subtype: string | null;    // "success" | "error_timeout" | runtime-specific error subtype
   sessionId: string | null;
   isError: boolean;
   usage: ClaudeUsage | null;
+}
+
+/** Token usage breakdown from Codex CLI --json output. */
+export interface CodexUsage {
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+  reasoningOutputTokens: number;
+}
+
+/** Parsed metadata from Codex CLI --json stdout (jsonl events). */
+export interface CodexOutputMeta {
+  totalCostUsd: number | null;
+  numTurns: number | null;
+  sessionId: string | null;
+  isError: boolean;
+  usage: CodexUsage | null;
+  lastMessage: string | null;
 }
 
 // ─── Respond Run Tracking (inbox auto-respond chains) ───────────────────────

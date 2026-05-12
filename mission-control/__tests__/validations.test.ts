@@ -17,6 +17,7 @@ import {
   brainDumpCreateSchema,
   brainDumpUpdateSchema,
   activityEventCreateSchema,
+  daemonConfigUpdateSchema,
   LIMITS,
 } from "@/lib/validations";
 
@@ -32,6 +33,7 @@ describe("taskCreateSchema", () => {
       expect(result.data.importance).toBe("not-important");
       expect(result.data.urgency).toBe("not-urgent");
       expect(result.data.kanban).toBe("not-started");
+      expect(result.data.runtime).toBeUndefined();
       expect(result.data.description).toBe("");
       expect(result.data.projectId).toBeNull();
       expect(result.data.subtasks).toEqual([]);
@@ -59,12 +61,14 @@ describe("taskCreateSchema", () => {
       comments: [{ id: "c_1", author: "developer", content: "Started", createdAt: "2026-02-21T00:00:00Z" }],
       tags: ["frontend", "auth"],
       notes: "Use shadcn/ui for components",
+      runtime: "dual-review",
     });
     expect(result.success).toBe(true);
     if (result.success) {
       expect(result.data.importance).toBe("important");
       expect(result.data.kanban).toBe("in-progress");
       expect(result.data.assignedTo).toBe("developer");
+      expect(result.data.runtime).toBe("dual-review");
       expect(result.data.subtasks).toHaveLength(1);
     }
   });
@@ -411,6 +415,25 @@ describe("inboxUpdateSchema", () => {
 });
 
 // ─── Decision Create Schema ────────────────────────────────────────────────────
+
+describe("daemonConfigUpdateSchema", () => {
+  it("rejects maxTurns because Mission Control must not cap Claude turns", () => {
+    const result = daemonConfigUpdateSchema.safeParse({
+      execution: {
+        maxTurns: 10,
+        timeoutMinutes: 30,
+        retries: 1,
+        retryDelayMinutes: 5,
+        skipPermissions: false,
+        allowedTools: ["Edit", "Write"],
+        agentTeams: true,
+        claudeBinaryPath: null,
+        maxTaskContinuations: 2,
+      },
+    });
+    expect(result.success).toBe(false);
+  });
+});
 
 describe("decisionCreateSchema", () => {
   it("accepts a valid decision with required fields", () => {

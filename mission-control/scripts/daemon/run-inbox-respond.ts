@@ -298,9 +298,6 @@ function extractSummary(stdout: string): string {
 
     // Handle known error subtypes with human-readable messages
     if (parsed.type === "result") {
-      if (parsed.subtype === "error_max_turns") {
-        return "I ran out of processing turns before I could finish. You can retry with a more focused request, or break the task into smaller steps.";
-      }
       if (parsed.subtype === "error_timeout") {
         return "I timed out before completing the task. Consider breaking it into smaller, more targeted requests.";
       }
@@ -491,7 +488,7 @@ async function main() {
   // 3. Load execution config
   const config = loadConfig();
   const { skipPermissions, allowedTools } = config.execution;
-  const { maxContinuations, maxTurnsPerSession, timeoutPerSessionMinutes } = config.inbox;
+  const { maxContinuations, timeoutPerSessionMinutes } = config.inbox;
 
   // 4. Create or load respond-run entry
   const runId = existingRunId ?? `rr_${Date.now()}`;
@@ -575,7 +572,6 @@ async function main() {
   try {
     const result = await runner.spawnAgent({
       prompt,
-      maxTurns: Math.min(config.execution.maxTurns, maxTurnsPerSession),
       timeoutMinutes: Math.min(config.execution.timeoutMinutes, timeoutPerSessionMinutes),
       skipPermissions,
       allowedTools,
@@ -590,9 +586,8 @@ async function main() {
     accumulateRunCost(runId, meta.totalCostUsd, meta.numTurns, meta.usage);
 
     // 10. Decide: should we continue?
-    const hitMaxTurns = meta.subtype === "error_max_turns";
     const hitTimeout = result.timedOut || meta.subtype === "error_timeout";
-    const shouldContinue = (hitMaxTurns || hitTimeout) && !isRunStopped(runId) && continuationIndex < maxContinuations;
+    const shouldContinue = hitTimeout && !isRunStopped(runId) && continuationIndex < maxContinuations;
 
     if (shouldContinue) {
       // Post a progress message
@@ -615,7 +610,7 @@ async function main() {
         readAt: null,
       });
 
-      logger.info("inbox-respond", `Session ${continuationIndex + 1} exhausted (${hitMaxTurns ? "max_turns" : "timeout"}) — spawning continuation ${continuationIndex + 2}`);
+      logger.info("inbox-respond", `Session ${continuationIndex + 1} timed out — spawning continuation ${continuationIndex + 2}`);
 
       // Spawn continuation
       spawnContinuation(messageId, runId, continuationIndex + 1);

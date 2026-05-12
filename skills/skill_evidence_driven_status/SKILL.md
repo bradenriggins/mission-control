@@ -1,3 +1,5 @@
+# Evidence-Driven Status (No Vibe Audits)
+
 ---
 name: skill_evidence_driven_status
 description: >
@@ -12,7 +14,7 @@ description: >
 - A specific test passing or failing: `node scripts/team/test-xxx.js PASS` or `FAIL`
 - File path + line number: `chat-server.js:1234`
 - Commit SHA: `408a9c9`
-- Audit ledger entry: `state/audit/job-<id>.json`
+- Audit ledger entry: `state/activity/<date>.jsonl — events for job <id>.json`
 - Behavior probe output: `state/probes/encoding-invariant-2026-05-11.jsonl`
 
 ## What does NOT count

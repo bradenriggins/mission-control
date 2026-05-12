@@ -1,3 +1,5 @@
+# Agent Report Format (Canonical Schema)
+
 ---
 name: skill_agent_report_format
 description: >

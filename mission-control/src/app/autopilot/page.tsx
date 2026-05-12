@@ -7,6 +7,7 @@ import { BreadcrumbNav } from "@/components/breadcrumb-nav";
 import { ErrorState } from "@/components/error-state";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -22,7 +23,6 @@ import {
   DialogDescription,
 } from "@/components/ui/dialog";
 import { Rocket, Square, Clock, CheckCircle2, XCircle, Timer, RefreshCw, Zap, AlertTriangle, Pencil, Save, X, Plus, Trash2, Lock, Eye, EyeOff } from "lucide-react";
-import { showError } from "@/lib/toast";
 
 function formatDuration(minutes: number): string {
   if (minutes < 1) return "< 1m";
@@ -99,14 +99,12 @@ export default function AutopilotPage() {
   // Config editing state
   const [editingConfig, setEditingConfig] = useState(false);
   const [maxParallelAgents, setMaxParallelAgents] = useState(1);
-  const [maxTurns, setMaxTurns] = useState(10);
   const [timeoutMinutes, setTimeoutMinutes] = useState(30);
   const [retries, setRetries] = useState(1);
   const [pollingInterval, setPollingInterval] = useState(5);
 
   function startEditing() {
     setMaxParallelAgents(config.concurrency.maxParallelAgents);
-    setMaxTurns(config.execution.maxTurns);
     setTimeoutMinutes(config.execution.timeoutMinutes);
     setRetries(config.execution.retries);
     setPollingInterval(config.polling.intervalMinutes);
@@ -117,7 +115,6 @@ export default function AutopilotPage() {
     await updateConfig({
       concurrency: { maxParallelAgents },
       execution: {
-        maxTurns,
         timeoutMinutes,
         retries,
         retryDelayMinutes: config.execution.retryDelayMinutes,
@@ -262,85 +259,30 @@ export default function AutopilotPage() {
       </p>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Uptime</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {isRunning ? formatDuration(status.stats.uptimeMinutes) : "\u2014"}
-            </div>
-            {status.startedAt && isRunning && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Since {new Date(status.startedAt).toLocaleString()}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Tasks Completed</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold">{status.stats.tasksCompleted}</span>
-              <span className="text-sm text-muted-foreground">/ {status.stats.tasksDispatched} dispatched</span>
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {completionRate}% success rate
-            </p>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Active Sessions</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="flex items-baseline gap-2">
-              <span className="text-2xl font-bold">{status.activeSessions.length}</span>
-              <span className="text-sm text-muted-foreground">/ {config.concurrency.maxParallelAgents} max</span>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Failures</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{status.stats.tasksFailed}</div>
-            {status.lastPollAt && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Last poll: {formatRelativeTime(status.lastPollAt)}
-              </p>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="pb-2">
-            <CardDescription>Total Spend</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              ${status.stats.totalCostUsd?.toFixed(2) ?? "0.00"}
-            </div>
-            {status.stats.tasksCompleted > 0 && (
-              <p className="text-xs text-muted-foreground mt-1">
-                ~${(status.stats.totalCostUsd / status.stats.tasksCompleted).toFixed(2)} per task
-              </p>
-            )}
-            {(status.stats.totalInputTokens > 0 || status.stats.totalOutputTokens > 0) && (
-              <p className="text-xs text-muted-foreground mt-0.5">
-                {((status.stats.totalInputTokens + status.stats.totalOutputTokens) / 1000).toFixed(0)}k tokens
-              </p>
-            )}
-          </CardContent>
-        </Card>
+      {/* autopilot-distilled-stats */}
+      <div className="flex flex-wrap items-center gap-x-8 gap-y-2 py-2 text-sm tabular-nums">
+        <span className="flex items-center gap-2">
+          <span className="font-semibold">{isRunning ? formatDuration(status.stats.uptimeMinutes) : "—"}</span>
+          <span className="text-muted-foreground">uptime</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="font-semibold">{status.stats.tasksCompleted}</span>
+          <span className="text-muted-foreground">/ {status.stats.tasksDispatched} tasks · {completionRate}% success</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <span className="font-semibold">{status.activeSessions.length}</span>
+          <span className="text-muted-foreground">/ {config.concurrency.maxParallelAgents} active sessions</span>
+        </span>
+        <span className="flex items-center gap-2">
+          <span className={cn("font-semibold", status.stats.tasksFailed > 0 && "text-rose-400")}>{status.stats.tasksFailed}</span>
+          <span className="text-muted-foreground">failures{status.lastPollAt && ` · last poll ${formatRelativeTime(status.lastPollAt)}`}</span>
+        </span>
+        <span className="flex items-center gap-2" title="Claude Max subscription — usage is included, not metered.">
+          <span className="font-semibold">{status.stats.tasksCompleted}</span>
+          <span className="text-muted-foreground">turns on Max (no metered cost)</span>
+        </span>
       </div>
+
 
       {/* Active Sessions */}
       {status.activeSessions.length > 0 && (
@@ -533,7 +475,7 @@ export default function AutopilotPage() {
         <CardContent>
           {editingConfig ? (
             <div className="space-y-4">
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                 <div className="space-y-1.5">
                   <p className="text-muted-foreground text-xs">Max Parallel Agents</p>
                   <Input
@@ -542,17 +484,6 @@ export default function AutopilotPage() {
                     max={10}
                     value={maxParallelAgents}
                     onChange={(e) => setMaxParallelAgents(Math.max(1, Math.min(10, Number(e.target.value) || 1)))}
-                    className="h-8"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <p className="text-muted-foreground text-xs">Max Turns per Task</p>
-                  <Input
-                    type="number"
-                    min={1}
-                    max={100}
-                    value={maxTurns}
-                    onChange={(e) => setMaxTurns(Math.max(1, Math.min(100, Number(e.target.value) || 1)))}
                     className="h-8"
                   />
                 </div>
@@ -606,14 +537,10 @@ export default function AutopilotPage() {
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4 text-sm">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
               <div>
                 <p className="text-muted-foreground">Max Parallel Agents</p>
                 <p className="font-bold">{config.concurrency.maxParallelAgents}</p>
-              </div>
-              <div>
-                <p className="text-muted-foreground">Max Turns per Task</p>
-                <p className="font-bold">{config.execution.maxTurns}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Timeout</p>

@@ -1,3 +1,5 @@
+# Audit Ledger: Where Meridian Records What It Did
+
 ---
 name: skill_audit_ledger
 description: >
@@ -7,7 +9,7 @@ description: >
 # Audit Ledger
 
 ## Where
-- `/opt/chcp-team-agent-kit/state/audit/` — per-job audit entries.
+- `/opt/chcp-team-agent-kit/state/activity/` — per-job audit entries.
 - Each entry records: timestamp, user, job ID, command, terminal state, output excerpt, write verifications.
 
 ## When to read it

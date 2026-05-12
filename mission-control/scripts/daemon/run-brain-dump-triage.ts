@@ -206,7 +206,7 @@ async function main() {
 
   // 2. Load execution config
   const config = loadConfig();
-  const { maxTurns, timeoutMinutes, skipPermissions, allowedTools } = config.execution;
+  const { timeoutMinutes, skipPermissions, allowedTools } = config.execution;
 
   // 3. Build prompt
   const prompt = buildTriagePrompt(entries);
@@ -216,7 +216,6 @@ async function main() {
   try {
     const result = await runner.spawnAgent({
       prompt,
-      maxTurns: Math.min(maxTurns, 20), // Cap at 20 turns for triage
       timeoutMinutes: Math.min(timeoutMinutes, 10), // Cap at 10 minutes
       skipPermissions,
       allowedTools,

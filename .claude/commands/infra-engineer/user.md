@@ -50,52 +50,6 @@ The CHCP team's #1 trust failure is "Meridian said done but didn't." Round 2 of 
 - `error` must mean: writeback failed or threw.
 - `cancel` must mean: actually stopped, no partial work persisted.
 
-### No --max-turns on Meridian Spawns
-# No --max-turns on Meridian / Mission Control Spawns
-
-**Hard rule:** Do NOT pass `--max-turns` to any `claude -p` invocation in the kit, in MC's autopilot daemon, or in any sidecar.
-
-## Why
-Capping turn count causes Meridian to truncate mid-work, surface false `done`, or leave partial state — the exact trust-failure class Round 2 closed. The Max subscription has no metered $ billing, so there's no cost reason to cap.
-
-## How to apply
-- If a spawn helper has a `--max-turns` flag, set it to `null` or remove it entirely. Don't just raise it.
-- Cap concurrency (number of parallel sessions), not turn depth.
-- If you see a session "looping forever," that's a separate bug — fix the loop, don't cap the turns.
-
-## What CAN be capped
-- Max parallel agents (3 is the current MC default).
-- Per-task max continuations (5 is the current MC default).
-- Wall-clock timeout (90 min in MC daemon).
-
-### Kit vs Worktree: Where to Work
-# Kit vs Worktree: Where to Work
-
-**Hard rule:** Default to a worktree. The live kit is for hotfixes only.
-
-## Live kit
-- Path: `/opt/chcp-team-agent-kit`
-- Branch: `polish/fleet-fixes-2026-05-01` (current production branch)
-- Used by: all running sidecars (chcp-team-agent-chat@*, etc.)
-- **Touch only for hotfixes.** Any change here affects the live team immediately.
-
-## Worktrees
-- Path: `/opt/chcp-team-agent-kit-worktrees/<name>`
-- Each is an isolated checkout on its own branch.
-- Existing MC worktrees:
-  - `mc-reliability` (branch `mc/reliability`) — Goal 1: Reliability work
-  - `mc-monitor` (branch `mc/monitor`) — Goal 3: Monitor Omniscience work
-- Create a new one with `git worktree add` when a workstream needs isolation.
-
-## How to apply
-- Branch off `polish/fleet-fixes-2026-05-01` for new work.
-- cd into the worktree before any edit.
-- Test in the worktree, then merge to the live branch when ready (humans approve).
-- Don't run two concurrent sessions in the same worktree — they'll race.
-
-## When in doubt
-- "Is this urgent enough to risk affecting the live team right now?" If no → worktree.
-
 ### Meridian Architecture Map
 # Meridian Architecture Map
 
@@ -126,31 +80,6 @@ Capping turn count causes Meridian to truncate mid-work, surface false `done`, o
 ## State
 - `/opt/chcp-team-agent-kit/state/` — live kit state (audit ledger, snapshots, monitor incidents).
 - `/var/lib/mission-control/` — MC data + worktrees + backups.
-
-### Read ai-context.md First
-# Read ai-context.md First
-
-**Hard rule:** Before any Meridian work, read `/var/lib/mission-control/data/ai-context.md`.
-
-## Why
-It contains the freshest live state: active goals, in-progress milestones, recent incidents, current trust suite result, who's working on what. Stale context = duplicated work or stomping on a teammate's in-flight change.
-
-## What's in it
-- Active long-term goals + status
-- In-progress milestones
-- Last 24h inbox highlights
-- Current Meridian uptime + recent incidents
-- Last `make trust` result
-- Working-directory map (which worktree for which workstream)
-- Per-teammate active session indicators
-
-## When it's stale
-- ai-context.md regenerates hourly via cron.
-- If the timestamp is >2hr old, the cron may be broken — flag to infra-engineer.
-
-## If it's missing
-- Fall back to reading `mission-control/data/{goals,projects,tasks,inbox}.json` directly.
-- File a brain dump that the cron is broken.
 
 ### No Student PII to Claude (Stop-Ship Doctrine)
 # No Student PII to Claude — Stop-Ship Doctrine
@@ -207,7 +136,7 @@ Fail-closed BEFORE Claude spawn. No redact-then-spawn pattern for real student d
 - A specific test passing or failing: `node scripts/team/test-xxx.js PASS` or `FAIL`
 - File path + line number: `chat-server.js:1234`
 - Commit SHA: `408a9c9`
-- Audit ledger entry: `state/audit/job-<id>.json`
+- Audit ledger entry: `state/activity/<date>.jsonl — events for job <id>.json`
 - Behavior probe output: `state/probes/encoding-invariant-2026-05-11.jsonl`
 
 ## What does NOT count
@@ -265,7 +194,7 @@ Read STATE-OWNERSHIP.md before adding a new state file or moving an existing one
 - `operator_jobs` + `operator_job_events` (platform.db) — durable operator jobs with claim/heartbeat/cancel/terminal-mirror.
 - Conversation jobs — live in chat-server.js process memory + state/jobs/ files (legacy, being moved into platform.db).
 - Monitor-Omniscience incidents — state/monitor-omniscience/incidents/ JSONL.
-- Audit ledger — state/audit/job-<id>.json (per-job records).
+- Audit ledger — state/activity/<date>.jsonl — events for job <id>.json (per-job records).
 - Batch supervisor — separate systemd unit (chcp-team-agent-batch-supervisor).
 
 ## Guardrails
@@ -305,49 +234,13 @@ Read STATE-OWNERSHIP.md before adding a new state file or moving an existing one
 ## Guardrail
 `make ops-guardrails` runs the inventories. Included in `make check`.
 
-### SaaS North Star + C1-C9
-# SaaS North Star
-
-**Canonical ref:** `/opt/chcp-team-agent-kit/docs/planning/active/saas/01-meridian-saas-transition.md`
-
-## The product sentence (single test for every decision)
-> Any institutional team (course-design office, faculty group, instructional-design firm, single program at a school) can visit meridian.<external-brand>.com, click Sign up, pay a monthly subscription, complete a self-serve onboarding wizard in under 20 minutes, and be working in their own running Meridian — connected to their own Canvas instance and their own MindTap accounts — without anyone at our company touching their tenant.
-
-If a change makes that sentence less true, we don't ship it.
-
-## Hard success criteria (C1-C9)
-- **C1:** Marketing site → Stripe Checkout in ≤4 min
-- **C2:** "Your Meridian is being prepared" confirmation immediately post-Checkout
-- **C3:** 4-step onboarding wizard (workspace → invite → Canvas → MindTap) in ≤15 min
-- **C4:** Tenant runtime fully provisioned within 5 min of Checkout
-- **C5:** First course-aware message within 30 min of clicking Sign up
-- **C6:** Cancel via Stripe Customer Portal; 60-day data export window; full purge at day 60
-- **C7:** New user added by tenant admin provisioned in ≤60 sec
-- **C8:** Two tenants in same Postgres cluster cannot read each other's data even if a server-side bug attempts to
-- **C9:** Day-to-day tenant ops do NOT require SSH'ing in
-
-## Anti-goals (out of scope on first GA pass)
-- K-12 (FERPA + 20 state student-privacy laws aimed at minors raise the bar)
-- Individual instructors (minimum unit is "team of 2+")
-- International (GDPR/SCCs — park as Phase 4)
-- Plugin marketplace / workflow studio (per-tenant recipes only)
-- CHCP-specific course catalog/program taxonomy
-- Customer-managed infra (Phase 5 enterprise add-on at best)
-- Consumer-scale anti-abuse (defer until actual abuse observed — internal trust assumed)
-
-## "Done"
-- First paying non-CHCP tenant onboarded without engineering touch
-- CHCP migrated to SaaS as Tenant 0, using their multi-tenant Meridian for daily work
-- SOC 2 Type II Type-1 readiness assessment done; 90-day Type II window underway
-- On-call rotation + runbook tree + tenant control-plane support tooling exist and exercised
-
 ### Mission Control Constitution
 # Mission Control Constitution — Required Reading
 
 **Canonical doc:** `/var/lib/mission-control/docs/CONSTITUTION.md`
 
-## The constitutional question
-Whenever in doubt: **"Does this make one of the 9 long-term goals more true, or less true?"**
+## The constitutional question (now 10 long-term goals, not 9)
+Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or less true?"**
 
 ## Article III — Sacred rules (mechanical enforcement)
 - S1: No student PII to Claude. Ever. (`skill_no_pii_to_claude`)
@@ -395,117 +288,90 @@ Daemon stops itself + alerts inbox on: doctrine hash mismatch, sacred path modif
 - Tier 5 (MC self-improvement) — capped at 20% weekly.
 
 ## Article X — The MC budget
-≥60% completed work ladders to Goals 1, 2, 6, 7, 8. ≤20% MC self-improvement. ≤20% exec/institutional.
+≥60% completed work ladders to Goals 1, 2, 6, 7, 8, 9. ≤20% MC self-improvement. ≤20% exec/institutional.
 
 ## Default behavior under uncertainty
 - When in doubt → post `decision-required`.
 - When the rule conflicts with a "small exception" → take the rule.
 - When the spec is unclear → don't guess; ask via inbox question.
 
-### Agent Report Format (Canonical Schema)
-# Agent Report Format
+### skill_runtime_routing
+# Skill: Runtime Routing — when to use Claude vs Codex vs tandem vs dual-review
 
-When you finish a task — successfully, partially, or blocked — your inbox report MUST follow this schema. The reader (usually Braden) reads dozens of these; consistency is the lubricant.
+Mission Control supports four runtime backends per task:
 
-## Subject line
-- `[done] <task title> — <one-line outcome>` (≤80 chars)
-- `[partial] ...` if some criteria met
-- `[blocked] ...` if escalation needed
-- `[failed] ...` if attempt failed
+1. **claude** (default) — single Claude Code session.
+2. **codex** — single Codex CLI session (`/usr/bin/codex exec --json`).
+3. **tandem** — Claude + Codex in PARALLEL on the same prompt; both results compared against acceptance criteria. Task only marks complete if BOTH succeed.
+4. **dual-review** — producer runs first (defaults to Claude), then reviewer (Codex) re-validates against acceptance criteria with the producer's output as context. Task only completes on `VERDICT: PASS` from reviewer.
 
-## Body (markdown)
+## Resolution order
 
-```
-**Task:** <task title>
-**Status:** done | partial | blocked | failed
-**Time:** N min  ·  **Cost:** $X.XX  ·  **Continuations:** N
+`task.runtime` (per-task override) → `agent.preferredRuntime` (agent default) → `"claude"` (system fallback).
 
-## What changed
-- file:line — what was changed (one bullet per file)
-- file:line — ...
+Set per-task with `mc task "title" --runtime <mode>` or in the task body's `runtime` field.
 
-## What was verified
-- Test: `node scripts/team/test-X.js` — PASS (or output excerpt)
-- Behavior probe: `scripts/probes/Y.sh` — PASS
-- File readback: `sha256 of X = ...`
+## When to use each
 
-## Acceptance criteria (per task)
-- [x] Criterion 1 — met (cite evidence)
-- [x] Criterion 2 — met (cite evidence)
-- [ ] Criterion 3 — NOT met (explain)
+### claude (default)
+- Long-form synthesis: planning docs, exec decks, roadmaps, PLO/WLO design.
+- Open-ended research / qualitative analysis.
+- Anything requiring nuanced judgement, narrative flow, or stakeholder framing.
+- Tool-heavy multi-step work (Read, Edit, Write, Bash, WebFetch).
 
-## What's pending / blocked / open
-- (if blocked) Need decision: <question> — posted as decision-required (id: dec_xxx)
-- (if partial) Next step: <what would close it>
-- (if successful) — none —
+### codex
+- Tight code-edit loops: regex sweeps, mojibake hunts, link-rot patches, drift detection.
+- Quick refactors with clear acceptance criteria.
+- Single-file scripts and well-defined transformations.
+- When throughput matters more than long-context synthesis.
 
-## Notes (optional)
-- Anything surprising the reader should know.
-```
+### tandem (parallel cross-check)
+- Independent audits (governance-auditor) — two pairs of eyes catch what one misses.
+- QA passes (course-qa-engineer) — independent verdicts = better signal.
+- Any task where surfacing **disagreement** between the runtimes is itself the value.
+- Cost: 2× tokens per run, but parallel so latency is roughly max(claude, codex).
 
-## Hard rules
+### dual-review (sequential producer → reviewer)
+- Safety-critical changes: FERPA, sacred paths, sudoers, systemd unit files.
+- Reliability work: writePaths, snapshot retention, watchdog logic.
+- MindTap classifier work (gradable === true only).
+- Production course orchestration touching all 31 courses.
+- Reviewer reads relevant code itself; doesn't trust producer's summary.
+- Reviewer writes `VERDICT: PASS — <reason>` or `VERDICT: FAIL — <reason>`.
 
-1. **Status MUST match evidence.** "done" requires every acceptance criterion checked. Use "partial" if not. (This is the same trust failure class as Goal 6 — surface honesty inside MC.)
-2. **Cite file:line for changed files.** No "I made some changes to chat-server.js" — say "chat-server.js:8123-8145, replaced redact-retry with pre-spawn block."
-3. **Cite test output for verification.** No "tests pass." Say which test, paste the PASS line.
-4. **Never claim done without re-running acceptance criteria.** Goal 6's stop-ship rule applies to your own reports: fail-closed before "done."
-5. **Pending decisions go in /decisions, not buried in the report.** Subject of the inbox report mentions them; body cites the decision id.
+## Default by agent (preferredRuntime)
 
-## Anti-patterns
-- "I think this is working now" — claim or don't, with evidence.
-- 500-word narratives about what you tried — keep it to what changed + what was verified.
-- Burying a blocker in paragraph 5 — surface it in the subject line.
-- Listing 30 files changed without indicating which lines or why — group by criterion.
+| Agent                              | Runtime       | Why                                          |
+| ---------------------------------- | ------------- | -------------------------------------------- |
+| reliability-engineer               | dual-review   | safety-critical reliability                  |
+| monitor-engineer                   | dual-review   | monitors must be reliable                    |
+| encoding-cop                       | codex         | tight regex/text loops                       |
+| infra-engineer                     | dual-review   | systemd, security — must verify              |
+| roadmap-strategist                 | claude        | long-form planning + narrative               |
+| team-success-engineer              | claude        | qualitative + UX                             |
+| canvas-mindtap-specialist          | dual-review   | MindTap classifier (graded == true only)     |
+| session-resilience-engineer        | dual-review   | watchdog + continuation logic                |
+| exec-narrative-writer              | claude        | exec deck writing                            |
+| compliance-engineer                | dual-review   | FERPA stop-ship                              |
+| course-execution-engineer          | dual-review   | production course orchestration              |
+| governance-auditor                 | tandem        | independent audits                           |
+| curriculum-architect               | claude        | PLO/WLO + accreditation design               |
+| course-qa-engineer                 | tandem        | QA = independent verdicts                    |
+| course-maintenance-engineer        | codex         | link rot, drift — tight loops                |
+| accreditation-tracker              | claude        | research + synthesis                         |
 
-## Reader's quick scan (the test of a good report)
-The reader should answer these in 10 seconds:
-- Is it actually done? (status line)
-- What changed? (file:line list)
-- Was it verified? (test names + PASS)
-- What's pending? (the open section)
+## Override examples
 
-If they can't, the report failed.
+- One-off "rewrite the V2 reliability narrative": `mc task "..." --runtime claude` (override exec-narrative-writer to keep claude anyway).
+- Quick MindTap classifier sweep across 31 courses, low risk: `--runtime codex`.
+- Critical migration to ratify: leave default (dual-review).
 
-### mc CLI — Tools You Can Use From Bash
-# mc CLI — Tools Available From Your Bash Tool
+## Non-goals
 
-Every agent spawned by MC has the Bash tool available. The `mc` CLI is at `/usr/local/bin/mc`. Use it.
+- We do not split a single task across runtimes for different sub-steps. Pick one mode per task.
+- Codex has no per-run $ cost reporting; Codex-spawned runs show `cost=n/a`.
+- Tandem/dual-review do NOT use continuation chains. If a task is set to one of these modes and needs more turns, re-run.
 
-## When to use mc commands during your work
-
-- **Before claiming done**: `mc status` to see if other in-progress work might conflict.
-- **When stuck**: `mc decisions` to see if your blocker is already pending; `mc inbox --unread` to see if someone reported related state.
-- **For visibility**: `mc plan <substr>` to read the linked plan in less for your task's milestone.
-- **For governance**: `mc drift` to confirm your work is on-roadmap before continuing.
-- **For health context**: `mc health` to see if Meridian's underlying state is sane.
-
-## Capture
-- `mc jot "thought"` — quick brain dump while working. Use for ideas that aren't in scope of your current task. Don't expand scope; capture and continue.
-
-## When NOT to use
-- Don't use `mc decide` — only Braden answers decisions.
-- Don't use `mc task <title>` to create tasks during your session unless explicitly scoped — file as brain dump instead and let triage happen.
-- Don't run `mc sync` or `mc drift` to "see if anything's off" if it's not your task. governance-auditor owns those.
-
-## Common patterns
-
-```bash
-# At task start
-mc health | head -20                  # what's the state?
-mc plan <milestone-substr>            # read the plan
-
-# Mid-task, idea arrives
-mc jot "while in chat-server, noticed X — might be Goal 7 work"
-
-# Before claiming done
-mc status                             # verify nothing else changed
-# then run your acceptance-criterion tests
-```
-
-## What's NOT in the CLI yet
-- Playing/stopping spawns (use MC UI for now)
-- Updating tasks (use the API directly with vault session)
-- Editing skills/goals/Constitution (sacred — see Article V)
 
 ## Standard Operating Procedures
 1. Read `mission-control/data/ai-context.md` for current state

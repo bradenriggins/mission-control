@@ -319,7 +319,7 @@ export async function GET() {
   try {
     const missionsPath = path.join(DATA_DIR, "missions.json");
     if (!existsSync(missionsPath)) {
-      return NextResponse.json({ missions: [] });
+      return NextResponse.json({ data: [], missions: [], meta: { total: 0, returned: 0 } });
     }
     const data = JSON.parse(readFileSync(missionsPath, "utf-8")) as { missions: MissionEntry[] };
 
@@ -329,8 +329,9 @@ export async function GET() {
       writeFileSync(missionsPath, JSON.stringify(data, null, 2), "utf-8");
     }
 
-    return NextResponse.json(data);
-  } catch {
-    return NextResponse.json({ missions: [] });
+    return NextResponse.json({ data: data.missions ?? [], missions: data.missions ?? [], meta: { total: (data.missions ?? []).length, returned: (data.missions ?? []).length } });
+  }
+  catch {
+    return NextResponse.json({ data: [], missions: [], meta: { total: 0, returned: 0 } });
   }
 }

@@ -40,7 +40,6 @@ import { Separator } from "@/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger, TooltipProvider } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { SidebarFooter } from "@/components/sidebar-footer";
 import type { AgentDefinition } from "@/lib/types";
 
@@ -206,40 +205,6 @@ export function AppSidebar({ collapsed, unreadInbox = 0, pendingDecisions = 0, p
               })}
             </nav>
 
-            {/* Communications */}
-            <Separator className="mx-2 my-2" />
-            <div className="px-3 pb-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/50">
-                Comms
-              </p>
-            </div>
-            <nav className="space-y-0.5 px-2">
-              {commsLinks.map(({ href, label, icon: Icon, badgeKey }) => {
-                const isActive = pathname === href || pathname.startsWith(href + "/");
-                const count = badgeKey ? badges[badgeKey] : 0;
-                return (
-                  <Link
-                    key={href}
-                    href={href}
-                    onClick={onClose}
-                    className={cn(
-                      "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                      isActive
-                        ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                        : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                    )}
-                  >
-                    <Icon className="h-4 w-4 shrink-0" />
-                    <span className="flex-1">{label}</span>
-                    {count > 0 && (
-                      <Badge variant="destructive" className="h-5 min-w-5 justify-center px-1.5 text-xs">
-                        {count}
-                      </Badge>
-                    )}
-                  </Link>
-                );
-              })}
-            </nav>
 
             {/* Crew */}
             <Separator className="mx-2 my-2" />
@@ -299,10 +264,47 @@ export function AppSidebar({ collapsed, unreadInbox = 0, pendingDecisions = 0, p
                 <span className="truncate text-xs font-medium">Skills Library</span>
               </Link>
             </div>
+            <div className="h-12 shrink-0" aria-hidden /* runtime-aware-bottom-pad */ />
 
           </ScrollArea>
 
           {/* Footer */}
+          <div className="border-t bg-sidebar-background">  {/* pinned-comms */}
+            {/* Communications */}
+            <Separator className="mx-2 my-2" />
+            <div className="px-3 pb-1">
+            <p className="text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/50">
+            Comms
+            </p>
+            </div>
+            <nav className="space-y-0.5 px-2">
+            {commsLinks.map(({ href, label, icon: Icon, badgeKey }) => {
+            const isActive = pathname === href || pathname.startsWith(href + "/");
+            const count = badgeKey ? badges[badgeKey] : 0;
+            return (
+            <Link
+            key={href}
+            href={href}
+            onClick={onClose}
+            className={cn(
+            "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+            isActive
+            ? "bg-sidebar-accent text-sidebar-accent-foreground"
+            : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+            )}
+            >
+            <Icon className="h-4 w-4 shrink-0" />
+            <span className="flex-1">{label}</span>
+            {count > 0 && (
+            <Badge variant="destructive" className="h-5 min-w-5 justify-center px-1.5 text-xs">
+            {count}
+            </Badge>
+            )}
+            </Link>
+            );
+            })}
+            </nav>
+          </div>
           <SidebarFooter collapsed={false} />
         </aside>
       </TooltipProvider>
@@ -454,66 +456,6 @@ export function AppSidebar({ collapsed, unreadInbox = 0, pendingDecisions = 0, p
             })}
           </nav>
 
-          {/* Communications */}
-          <Separator className="mx-2 my-2" />
-          {!collapsed && (
-            <div className="px-3 pb-1">
-              <p className="text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/50">
-                Comms
-              </p>
-            </div>
-          )}
-          <nav className="space-y-0.5 px-2">
-            {commsLinks.map(({ href, label, icon: Icon, badgeKey }) => {
-              const isActive = pathname === href || pathname.startsWith(href + "/");
-              const count = badgeKey ? badges[badgeKey] : 0;
-              const link = (
-                <Link
-                  key={href}
-                  href={href}
-                  className={cn(
-                    "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
-                    collapsed && "justify-center px-2",
-                    isActive
-                      ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                      : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
-                  )}
-                >
-                  <Icon className="h-4 w-4 shrink-0" />
-                  {!collapsed && (
-                    <>
-                      <span className="flex-1">{label}</span>
-                      {count > 0 && (
-                        <Badge variant="destructive" className="h-5 min-w-5 justify-center px-1.5 text-xs">
-                          {count}
-                        </Badge>
-                      )}
-                    </>
-                  )}
-                </Link>
-              );
-
-              if (collapsed) {
-                return (
-                  <Tooltip key={href}>
-                    <TooltipTrigger asChild>
-                      <div className="relative">
-                        {link}
-                        {count > 0 && (
-                          <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-destructive" />
-                        )}
-                      </div>
-                    </TooltipTrigger>
-                    <TooltipContent side="right">
-                      {label}
-                      {count > 0 && ` (${count})`}
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              }
-              return link;
-            })}
-          </nav>
 
           {/* Crew */}
           <Separator className="mx-2 my-2" />
@@ -620,10 +562,73 @@ export function AppSidebar({ collapsed, unreadInbox = 0, pendingDecisions = 0, p
               return link;
             })()}
           </div>
+            <div className="h-12 shrink-0" aria-hidden /* runtime-aware-bottom-pad */ />
 
         </ScrollArea>
 
         {/* Footer */}
+        <div className="border-t bg-sidebar-background">  {/* pinned-comms */}
+          {/* Communications */}
+          <Separator className="mx-2 my-2" />
+          {!collapsed && (
+          <div className="px-3 pb-1">
+          <p className="text-xs font-semibold uppercase tracking-wider text-sidebar-foreground/50">
+          Comms
+          </p>
+          </div>
+          )}
+          <nav className="space-y-0.5 px-2">
+          {commsLinks.map(({ href, label, icon: Icon, badgeKey }) => {
+          const isActive = pathname === href || pathname.startsWith(href + "/");
+          const count = badgeKey ? badges[badgeKey] : 0;
+          const link = (
+          <Link
+          key={href}
+          href={href}
+          className={cn(
+          "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+          collapsed && "justify-center px-2",
+          isActive
+          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          : "text-sidebar-foreground hover:bg-sidebar-accent/50 hover:text-sidebar-accent-foreground"
+          )}
+          >
+          <Icon className="h-4 w-4 shrink-0" />
+          {!collapsed && (
+          <>
+          <span className="flex-1">{label}</span>
+          {count > 0 && (
+          <Badge variant="destructive" className="h-5 min-w-5 justify-center px-1.5 text-xs">
+          {count}
+          </Badge>
+          )}
+          </>
+          )}
+          </Link>
+          );
+
+          if (collapsed) {
+          return (
+          <Tooltip key={href}>
+          <TooltipTrigger asChild>
+          <div className="relative">
+          {link}
+          {count > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-destructive" />
+          )}
+          </div>
+          </TooltipTrigger>
+          <TooltipContent side="right">
+          {label}
+          {count > 0 && ` (${count})`}
+          </TooltipContent>
+          </Tooltip>
+          );
+          }
+          return link;
+          })}
+          </nav>
+        </div>
         <SidebarFooter collapsed={collapsed} />
       </aside>
     </TooltipProvider>

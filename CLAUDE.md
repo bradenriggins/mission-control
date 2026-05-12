@@ -5,7 +5,7 @@
 
 ## Read these FIRST (in order)
 1. `mission-control/data/ai-context.md` — live state snapshot (regenerates hourly when the cron is wired)
-2. `mission-control/docs/strategic-plan.md` (path: `/var/lib/mission-control/docs/strategic-plan.md`) — the WHY behind the 5 long-term goals
+2. `mission-control/docs/strategic-plan.md` (path: `/var/lib/mission-control/docs/strategic-plan.md`) — the WHY behind the 10 long-term goals (now augmented with full-lifecycle + accreditation)
 3. `mission-control/data/goals.json` — live goal hierarchy
 
 ## What Mission Control is
@@ -55,7 +55,7 @@ Located at `mission-control/data/` (symlinked from `/var/lib/mission-control/dat
 1. **Verify-after-write.** Every mutation has a readback assertion. See `skill_verify_after_write`.
 2. **Behavior probes beat source-grep.** Real input/output round-trips win over file content asserts. See `skill_behavior_over_grep`.
 3. **UTF-8 invariant.** No mojibake, no smart-quote drift. See `skill_utf8_invariant`.
-4. **No `--max-turns`** on Meridian sidecar spawns. Cap concurrency, never turn depth. See `skill_no_max_turns`. (Note: MC's own daemon does pass `--max-turns 100` via the runner; that's MC-internal, not Meridian-side. Real Meridian work doesn't reach 100 turns.)
+4. **No `--max-turns`** on Meridian sidecar spawns or Mission Control daemon spawns. Cap concurrency and timeouts, never turn depth. See `skill_no_max_turns`.
 5. **Live kit is hotfixes only.** Worktrees for non-urgent work. See `skill_kit_vs_worktree`.
 6. **`ai-context.md` first.** See `skill_ai_context_first`.
 7. **Team is trusted.** No captcha/abuse hardening for internal tooling.
@@ -82,17 +82,6 @@ The stock agents (`me`, `researcher`, `developer`, `marketer`, `business-analyst
 
 Each is wired with the doctrine skills relevant to its role.
 
----
-
-## Canonical planning tree
-Every active Meridian plan lives at  on this VPS.
-
-
-
-Every active plan is mirrored as an MC milestone (project + parent-goal linked, plan path in the task notes). The plan doc is the source of truth; MC tasks are the actionable surface.
-
----
-
 ## Canonical planning tree
 Every active Meridian plan lives at `/opt/chcp-team-agent-kit/docs/planning/` on this VPS.
 
@@ -117,7 +106,7 @@ Every active plan is mirrored as an MC milestone (project + parent-goal linked, 
 
 See `skill_planning_tree` for the rules of engagement.
 
-## The 9 long-term goals
+## The 10 long-term goals
 1. Meridian V2 reliable (foundation)
 2. Daily-driver adoption (manual fallbacks extinct)
 3. Monitor Omniscience (self-heals safely)
@@ -125,5 +114,8 @@ See `skill_planning_tree` for the rules of engagement.
 5. Mission Control as cockpit
 6. **FERPA-by-design: zero student PII to Claude (stop-ship)**
 7. **Foundation architecture hardening (chat-server decomp, state authority)**
-8. **MindTap/Cengage course execution at scale (31 courses)**
-9. **Meridian SaaS (first non-CHCP paying tenant)**
+8. **Meridian covers the full course lifecycle: PLAN → BUILD → QA → MAINTAIN** (the 31-course rebuild is the BUILD-phase proof-point)
+9. **Accreditation intelligence — external standard changes detected, mapped, propagated with evidence trail**
+10. **Meridian SaaS — first non-CHCP paying tenant onboarded self-serve**
+
+> **Note:** the 10 long-term goals cluster under 4 strategic outcomes (Trustworthy / Comprehensive / Adopted / Commercializable) plus 2 infrastructure goals. See `/var/lib/mission-control/docs/STRATEGY.md` for the outcomes/constraints view.

@@ -51,7 +51,6 @@ interface DaemonConfig {
   concurrency: { maxParallelAgents: number };
   schedule: Record<string, { enabled: boolean; cron: string; command: string }>;
   execution: {
-    maxTurns: number;
     timeoutMinutes: number;
     retries: number;
     retryDelayMinutes: number;
@@ -63,7 +62,6 @@ interface DaemonConfig {
   };
   inbox: {
     maxContinuations: number;
-    maxTurnsPerSession: number;
     timeoutPerSessionMinutes: number;
   };
 }
@@ -97,8 +95,8 @@ export function useDaemon(): DaemonData {
     polling: { enabled: true, intervalMinutes: 5 },
     concurrency: { maxParallelAgents: 3 },
     schedule: {},
-    execution: { maxTurns: 25, timeoutMinutes: 30, retries: 1, retryDelayMinutes: 5, skipPermissions: false, allowedTools: ["Edit", "Write"], agentTeams: false, claudeBinaryPath: null, maxTaskContinuations: 2 },
-    inbox: { maxContinuations: 2, maxTurnsPerSession: 25, timeoutPerSessionMinutes: 15 },
+    execution: { timeoutMinutes: 30, retries: 1, retryDelayMinutes: 5, skipPermissions: false, allowedTools: ["Edit", "Write"], agentTeams: false, claudeBinaryPath: null, maxTaskContinuations: 2 },
+    inbox: { maxContinuations: 2, timeoutPerSessionMinutes: 15 },
   });
   const [isRunning, setIsRunning] = useState(false);
   const [isLoading, setIsLoading] = useState(true);

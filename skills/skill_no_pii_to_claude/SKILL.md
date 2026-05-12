@@ -1,3 +1,5 @@
+# No Student PII to Claude (Stop-Ship Doctrine)
+
 ---
 name: skill_no_pii_to_claude
 description: >

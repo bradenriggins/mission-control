@@ -1,3 +1,5 @@
+# mc CLI — Tools You Can Use From Bash
+
 ---
 name: skill_mc_cli
 description: >

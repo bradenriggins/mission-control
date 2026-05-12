@@ -13,7 +13,6 @@ describe("daemonConfigUpdateSchema", () => {
         dailyPlan: { enabled: true, cron: "0 7 * * *", command: "daily-plan" },
       },
       execution: {
-        maxTurns: 25,
         timeoutMinutes: 30,
         retries: 1,
         retryDelayMinutes: 5,
@@ -69,7 +68,6 @@ describe("daemonConfigUpdateSchema", () => {
   it("rejects negative timeoutMinutes", () => {
     const result = daemonConfigUpdateSchema.safeParse({
       execution: {
-        maxTurns: 25,
         timeoutMinutes: -1,
         retries: 1,
         retryDelayMinutes: 5,
@@ -96,23 +94,9 @@ describe("daemonConfigUpdateSchema", () => {
     expect(result.success).toBe(false);
   });
 
-  it("rejects float maxTurns (requires integer)", () => {
-    const result = daemonConfigUpdateSchema.safeParse({
-      execution: {
-        maxTurns: 25.5,
-        timeoutMinutes: 30,
-        retries: 1,
-        retryDelayMinutes: 5,
-        skipPermissions: false,
-      },
-    });
-    expect(result.success).toBe(false);
-  });
-
   it("rejects incomplete execution section (missing required fields)", () => {
     const result = daemonConfigUpdateSchema.safeParse({
       execution: {
-        maxTurns: 25,
         // missing timeoutMinutes, retries, retryDelayMinutes, skipPermissions
       },
     });

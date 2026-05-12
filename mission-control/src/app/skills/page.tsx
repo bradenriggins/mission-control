@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { cn } from "@/lib/utils";
 import { Plus, BookOpen, Tag, Terminal, Copy, Check } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,8 +34,8 @@ function SkillCard({ skill, agentNames }: { skill: SkillDefinition; agentNames: 
   return (
     <Link href={`/skills/${skill.id}`}>
       <div className="group rounded-xl border bg-card p-5 transition-all hover:shadow-md hover:border-primary/30">
-        <div className="flex items-start justify-between">
-          <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
             <h3 className="font-semibold text-sm group-hover:text-primary transition-colors">
               {skill.name}
             </h3>
@@ -42,7 +43,23 @@ function SkillCard({ skill, agentNames }: { skill: SkillDefinition; agentNames: 
               {skill.description}
             </p>
           </div>
-          <BookOpen className="h-4 w-4 text-muted-foreground shrink-0" />
+          <div className="flex items-center gap-1.5 shrink-0">
+            {skill.preferredRuntime && (
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums leading-none",
+                  skill.preferredRuntime === "codex" && "bg-emerald-500/15 text-emerald-400",
+                  skill.preferredRuntime === "tandem" && "bg-amber-500/15 text-amber-400",
+                  skill.preferredRuntime === "dual-review" && "bg-rose-500/15 text-rose-400",
+                  skill.preferredRuntime === "claude" && "bg-sky-500/15 text-sky-400",
+                )}
+                title={`Default runtime: ${skill.preferredRuntime}`}
+              >
+                {skill.preferredRuntime}
+              </span>
+            )}
+            <BookOpen className="h-4 w-4 text-muted-foreground" />
+          </div>
         </div>
 
         {/* Agents assigned */}

@@ -43,6 +43,8 @@ interface TaskDef {
   acceptanceCriteria: string[];
   notes: string;
   estimatedMinutes: number | null;
+  runtime?: string;
+  codexModel?: string;
 }
 
 // ─── Data Reading ────────────────────────────────────────────────────────────
@@ -176,12 +178,12 @@ function buildSOP(agentId: string, task: TaskDef): string {
     "",
     "**IMPORTANT — Do NOT perform bookkeeping yourself.** The system automatically:",
     "- Marks the task as done in tasks.json",
-    "- Posts your completion report to inbox.json (using your summary output)",
-    "- Logs the activity event to activity-log.json",
+    "- Posts your completion report to /var/lib/mission-control/data/inbox.json (using your summary output)",
+    "- Logs the activity event to /var/lib/mission-control/data/activity-log.json",
     "- Regenerates ai-context.md",
     "",
     "Do NOT change the task's kanban status, completedAt, or other top-level fields.",
-    "Do NOT write to inbox.json or activity-log.json.",
+    "Do NOT write to /var/lib/mission-control/data/inbox.json or /var/lib/mission-control/data/activity-log.json.",
     "Do NOT run `pnpm gen:context`. Focus entirely on executing the task.",
   ];
 

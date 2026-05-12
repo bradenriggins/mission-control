@@ -56,7 +56,8 @@ export async function POST(request: Request) {
       tags: body.tags,
       createdAt: now,
       updatedAt: now,
-    };
+      preferredRuntime: body.preferredRuntime ?? undefined,
+    };;
 
     // Check for duplicate ID
     if (data.skills.some((s) => s.id === skill.id)) {

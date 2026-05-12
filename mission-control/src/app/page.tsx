@@ -430,73 +430,30 @@ export default function CommandCenterPage() {
       </Link>
 
       {/* Stats Bar */}
-      <div role="region" aria-label="Stats overview" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <Card className="bg-card/50">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <CheckSquare className="h-4 w-4 text-primary" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">{stats?.totalTasks ?? tasks.length}</p>
-                <p className="text-xs text-muted-foreground">
-                  {stats?.inProgressTasks ?? 0} active · {stats?.doneTasks ?? 0} done
-                </p>
-              </div>
-            </div>
-            <Button size="sm" variant="ghost" className="mt-2 h-6 text-xs gap-1 text-muted-foreground hover:text-foreground w-full justify-start" onClick={() => setShowCreateTask(true)}>
-              <Plus className="h-3 w-3" /> New Task
-            </Button>
-          </CardContent>
-        </Card>
-        <Card className="bg-card/50">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Target className="h-4 w-4 text-primary" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">{stats?.totalGoals ?? longTermGoals.length}</p>
-                <p className="text-xs text-muted-foreground">
-                  {stats?.completedMilestones ?? 0}/{stats?.totalMilestones ?? milestones.length} milestones
-                </p>
-              </div>
-            </div>
-            <Button size="sm" variant="ghost" className="mt-2 h-6 text-xs gap-1 text-muted-foreground hover:text-foreground w-full justify-start" onClick={() => setShowCreateGoal(true)}>
-              <Plus className="h-3 w-3" /> New Objective
-            </Button>
-          </CardContent>
-        </Card>
-        <Card className="bg-card/50">
-          <CardContent className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <FolderOpen className="h-4 w-4 text-primary" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">
-                  {stats?.activeProjects ?? projects.filter((p) => p.status === "active").length}
-                </p>
-                <p className="text-xs text-muted-foreground">active ventures</p>
-              </div>
-            </div>
-            <Button size="sm" variant="ghost" className="mt-2 h-6 text-xs gap-1 text-muted-foreground hover:text-foreground w-full justify-start" onClick={() => setShowCreateProject(true)}>
-              <Plus className="h-3 w-3" /> New Venture
-            </Button>
-          </CardContent>
-        </Card>
-        <Link href="/brain-dump">
-          <Card className="bg-card/50 cursor-pointer hover:border-primary/30 transition-all h-full">
-            <CardContent className="p-4 flex items-center gap-3 h-full">
-              <div className="h-9 w-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <Lightbulb className="h-4 w-4 text-primary" />
-              </div>
-              <div>
-                <p className="text-2xl font-bold tabular-nums">{stats?.unprocessedBrainDump ?? unprocessedEntries.length}</p>
-                <p className="text-xs text-muted-foreground">to process</p>
-              </div>
-            </CardContent>
-          </Card>
+      {/* runtime-distilled-stats */}
+      <div role="region" aria-label="Stats overview" className="flex flex-wrap items-center gap-x-8 gap-y-2 py-2 text-sm tabular-nums">
+        <button onClick={() => setShowCreateTask(true)} className="group flex items-center gap-2 hover:text-foreground transition-colors">
+          <CheckSquare className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
+          <span className="font-semibold">{stats?.totalTasks ?? tasks.length}</span>
+          <span className="text-muted-foreground">tasks · {stats?.inProgressTasks ?? 0} active · {stats?.doneTasks ?? 0} done</span>
+          <Plus className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+        </button>
+        <button onClick={() => setShowCreateGoal(true)} className="group flex items-center gap-2 hover:text-foreground transition-colors">
+          <Target className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
+          <span className="font-semibold">{stats?.totalGoals ?? longTermGoals.length}</span>
+          <span className="text-muted-foreground">objectives · {stats?.completedMilestones ?? 0}/{stats?.totalMilestones ?? milestones.length} milestones</span>
+          <Plus className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+        </button>
+        <button onClick={() => setShowCreateProject(true)} className="group flex items-center gap-2 hover:text-foreground transition-colors">
+          <FolderOpen className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
+          <span className="font-semibold">{stats?.activeProjects ?? projects.filter((p) => p.status === "active").length}</span>
+          <span className="text-muted-foreground">active ventures</span>
+          <Plus className="h-3 w-3 text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity" />
+        </button>
+        <Link href="/brain-dump" className="group flex items-center gap-2 hover:text-foreground transition-colors">
+          <Lightbulb className="h-3.5 w-3.5 text-muted-foreground group-hover:text-primary" />
+          <span className="font-semibold">{stats?.unprocessedBrainDump ?? unprocessedEntries.length}</span>
+          <span className="text-muted-foreground">to process</span>
         </Link>
       </div>
 
@@ -511,9 +468,9 @@ export default function CommandCenterPage() {
                 {attentionItems.length}
               </Badge>
             </div>
-            <div className="grid gap-2 sm:grid-cols-2">
+            <div className="flex flex-wrap gap-2">
               {attentionItems.map((item) => (
-                <Link key={item.key} href={item.href}>
+                <Link key={item.key} href={item.href} className="flex-1 min-w-[260px]">
                   <div className="flex items-center gap-2 text-sm rounded-lg px-3 py-2 hover:bg-accent/50 transition-colors">
                     <item.icon className={cn("h-4 w-4 shrink-0", item.color)} />
                     <span className="text-foreground">{item.label}</span>
@@ -526,7 +483,8 @@ export default function CommandCenterPage() {
       )}
 
 
-      {/* ─── Field Ops Summary ──────────────────────────────────────────────── */}
+      {/* ─── Field Ops Summary (only when there's activity) ─────────────────── */}
+      {(pendingApprovals > 0 || executingTasks > 0 || activeMissions > 0 || connectedServices > 0) && (
       <Link href="/field-ops">
         <Card className={cn(
           "bg-card/50 cursor-pointer transition-all hover:shadow-lg hover:border-primary/30",
@@ -565,9 +523,12 @@ export default function CommandCenterPage() {
           </CardContent>
         </Card>
       </Link>
+      )}
 
-      {/* ─── Financial Summary ────────────────────────────────────────────── */}
-      <FinancialOverviewCard variant="summary" />
+      {/* ─── Financial Summary (rendered only when there's data) ─────────── */}
+      {connectedServices > 0 && (
+        <FinancialOverviewCard variant="summary" />
+      )}
 
       {/* ─── Comms: Inbox + Decisions ──────────────────────────────────────── */}
       <div role="region" aria-label="Communications" className="grid gap-4 lg:grid-cols-2">

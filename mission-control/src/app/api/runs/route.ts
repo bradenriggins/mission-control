@@ -35,8 +35,8 @@ export async function GET() {
       }
       return mutableData;
     });
-    return NextResponse.json(updated);
+    return NextResponse.json({ data: updated.runs ?? updated, runs: updated.runs ?? [], meta: { total: (updated.runs ?? []).length, returned: (updated.runs ?? []).length } });
   }
 
-  return NextResponse.json(data);
+  return NextResponse.json({ data: data.runs ?? data, runs: data.runs ?? [], meta: { total: (data.runs ?? []).length, returned: (data.runs ?? []).length } });
 }

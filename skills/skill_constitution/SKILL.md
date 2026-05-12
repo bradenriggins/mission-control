@@ -8,8 +8,8 @@ description: >
 
 **Canonical doc:** `/var/lib/mission-control/docs/CONSTITUTION.md`
 
-## The constitutional question
-Whenever in doubt: **"Does this make one of the 9 long-term goals more true, or less true?"**
+## The constitutional question (now 10 long-term goals, not 9)
+Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or less true?"**
 
 ## Article III — Sacred rules (mechanical enforcement)
 - S1: No student PII to Claude. Ever. (`skill_no_pii_to_claude`)
@@ -57,7 +57,7 @@ Daemon stops itself + alerts inbox on: doctrine hash mismatch, sacred path modif
 - Tier 5 (MC self-improvement) — capped at 20% weekly.
 
 ## Article X — The MC budget
-≥60% completed work ladders to Goals 1, 2, 6, 7, 8. ≤20% MC self-improvement. ≤20% exec/institutional.
+≥60% completed work ladders to Goals 1, 2, 6, 7, 8, 9. ≤20% MC self-improvement. ≤20% exec/institutional.
 
 ## Default behavior under uncertainty
 - When in doubt → post `decision-required`.

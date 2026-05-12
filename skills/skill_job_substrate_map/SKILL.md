@@ -12,7 +12,7 @@ description: >
 - `operator_jobs` + `operator_job_events` (platform.db) — durable operator jobs with claim/heartbeat/cancel/terminal-mirror.
 - Conversation jobs — live in chat-server.js process memory + state/jobs/ files (legacy, being moved into platform.db).
 - Monitor-Omniscience incidents — state/monitor-omniscience/incidents/ JSONL.
-- Audit ledger — state/audit/job-<id>.json (per-job records).
+- Audit ledger — state/activity/<date>.jsonl — events for job <id>.json (per-job records).
 - Batch supervisor — separate systemd unit (chcp-team-agent-batch-supervisor).
 
 ## Guardrails

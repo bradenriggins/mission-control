@@ -10,7 +10,7 @@
  *   3. Builds the prompt via buildTaskPrompt()
  *   4. Spawns Claude Code via AgentRunner.spawnAgent()
  *   5. Updates active-runs.json with the final status (including cost/usage)
- *   6. If the agent timed out or hit max turns, spawns a continuation session
+ *   6. If the agent timed out, spawns a continuation session
  *   7. If all continuations exhausted, logs task_failed and posts failure report
  *   8. If part of a mission, chains dispatch to the next batch of tasks
  *   9. Prunes completed runs older than 1 hour
@@ -19,7 +19,8 @@
 import { readFileSync, writeFileSync, existsSync } from "fs";
 import { execSync, spawn } from "child_process";
 import path from "path";
-import { AgentRunner, parseClaudeOutput } from "./runner";
+import { AgentRunner } from "./runner";
+import { executeTask, resolveRuntime } from "./orchestrate";
 import { buildTaskPrompt, getTask, isTaskUnblocked, hasPendingDecision } from "./prompt-builder";
 import { loadConfig } from "./config";
 import { logger } from "./logger";
@@ -36,10 +37,30 @@ const MISSIONS_FILE = path.join(DATA_DIR, "missions.json");
 const DECISIONS_FILE = path.join(DATA_DIR, "decisions.json");
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 
+// A6-HIGH-3: Atomic JSON writes. write-to-tmp + renameSync is atomic on POSIX,
+// so a kill -9 or OOM during write cannot leave a half-written file.
+import { renameSync, mkdirSync } from "fs";
+function writeJsonAtomic(filepath: string, data: unknown): void {
+  const tmpPath = filepath + ".tmp." + process.pid + "." + Date.now();
+  writeFileSync(tmpPath, JSON.stringify(data, null, 2), "utf-8");
+  renameSync(tmpPath, filepath);
+}
+
+
 // ─── Per-project working directory ────────────────────────────────────────
 // Reads /etc/mission-control/project-cwds.json (JSON map of projectId → absolute path)
 // to decide where to spawn claude for a given task. Falls back to WORKSPACE_ROOT
 // if the file is missing, the projectId is null, or the projectId isn't in the map.
+function loadAgentPreferredRuntime(agentId: string | null | undefined): string | null {
+  if (!agentId || agentId === "me") return null;
+  try {
+    const raw = readFileSync(path.resolve(__dirname, "../../data/agents.json"), "utf-8");
+    const ad = JSON.parse(raw) as { agents: Array<{ id: string; preferredRuntime?: string }> };
+    const ag = ad.agents.find((a) => a.id === agentId);
+    return ag?.preferredRuntime ?? null;
+  } catch { return null; }
+}
+
 function getProjectCwd(projectId: string | null | undefined): string {
   if (!projectId) return WORKSPACE_ROOT;
   try {
@@ -51,6 +72,10 @@ function getProjectCwd(projectId: string | null | undefined): string {
         logger.info("run-task", `Project ${projectId} → cwd ${cwd}`);
         return cwd;
       }
+      // A6-MED-3: warn on miss instead of silent fallback
+      logger.warn("run-task", `Project ${projectId} NOT in project-cwds.json — falling back to WORKSPACE_ROOT. Add a mapping in /etc/mission-control/project-cwds.json.`);
+    } else {
+      logger.warn("run-task", `Project cwds config missing: ${cfgPath} — all spawns falling back to WORKSPACE_ROOT.`);
     }
   } catch (err) {
     logger.error("run-task", `getProjectCwd lookup failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -94,7 +119,7 @@ function readActiveRuns(): ActiveRunsData {
 }
 
 function writeActiveRuns(data: ActiveRunsData): void {
-  writeFileSync(ACTIVE_RUNS_FILE, JSON.stringify(data, null, 2), "utf-8");
+  writeJsonAtomic(ACTIVE_RUNS_FILE, data);
 }
 
 /**
@@ -125,7 +150,7 @@ function readProjectRuns(): ProjectRunsFile {
 }
 
 function writeProjectRuns(data: ProjectRunsFile): void {
-  writeFileSync(MISSIONS_FILE, JSON.stringify(data, null, 2), "utf-8");
+  writeJsonAtomic(MISSIONS_FILE, data);
 }
 
 // ─── Post-Completion Side Effects ───────────────────────────────────────────
@@ -170,7 +195,7 @@ function handleTaskCompletion(taskId: string, agentId: string, stdout: string): 
       task.kanban = "done";
       task.completedAt = now;
       task.updatedAt = now;
-      writeFileSync(TASKS_FILE, JSON.stringify(tasksData, null, 2), "utf-8");
+      writeJsonAtomic(TASKS_FILE, tasksData);
       logger.info("run-task", `Marked task ${taskId} as done`);
     }
   } catch (err) {
@@ -210,7 +235,7 @@ function handleTaskCompletion(taskId: string, agentId: string, stdout: string): 
       readAt: null,
     });
 
-    writeFileSync(INBOX_FILE, JSON.stringify(inboxData, null, 2), "utf-8");
+    writeJsonAtomic(INBOX_FILE, inboxData);
     logger.info("run-task", `Posted completion report for task ${taskId}`);
   } catch (err) {
     logger.error("run-task", `Failed to post inbox message for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -233,7 +258,7 @@ function handleTaskCompletion(taskId: string, agentId: string, stdout: string): 
       timestamp: now,
     });
 
-    writeFileSync(ACTIVITY_LOG_FILE, JSON.stringify(logData, null, 2), "utf-8");
+    writeJsonAtomic(ACTIVITY_LOG_FILE, logData);
     logger.info("run-task", `Logged task_completed event for task ${taskId}`);
   } catch (err) {
     logger.error("run-task", `Failed to log activity for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -286,7 +311,7 @@ function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, co
       timestamp: now,
     });
 
-    writeFileSync(ACTIVITY_LOG_FILE, JSON.stringify(logData, null, 2), "utf-8");
+    writeJsonAtomic(ACTIVITY_LOG_FILE, logData);
     logger.info("run-task", `Logged task_failed event for task ${taskId}`);
   } catch (err) {
     logger.error("run-task", `Failed to log task_failed activity for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -320,7 +345,7 @@ function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, co
       readAt: null,
     });
 
-    writeFileSync(INBOX_FILE, JSON.stringify(inboxData, null, 2), "utf-8");
+    writeJsonAtomic(INBOX_FILE, inboxData);
     logger.info("run-task", `Posted failure report for task ${taskId}`);
   } catch (err) {
     logger.error("run-task", `Failed to post failure inbox message for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -348,7 +373,7 @@ function appendTaskProgress(taskId: string, sessionIndex: number, summary: strin
       : progressNote;
     task.updatedAt = new Date().toISOString();
 
-    writeFileSync(TASKS_FILE, JSON.stringify(tasksData, null, 2), "utf-8");
+    writeJsonAtomic(TASKS_FILE, tasksData);
     logger.info("run-task", `Appended progress note to task ${taskId} (session ${sessionIndex + 1})`);
   } catch (err) {
     logger.error("run-task", `Failed to append progress to task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -380,14 +405,34 @@ function spawnContinuation(
   if (missionId) args.push("--mission", missionId);
 
   try {
+    // Look up project cwd from the task itself
+    let wrapperCwd: string = WORKSPACE_ROOT;
+    try {
+      const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+      const tTask = tasksData.tasks.find((t) => t.id === taskId);
+      if (tTask) {
+  // A6-MED-4: prevent race-induced duplicate continuations
+  try {
+    const runs = readActiveRuns();
+    const existing = runs.runs.find((r) => r.taskId === taskId && r.continuationIndex === nextIndex && r.status === "running");
+    if (existing) {
+      logger.warn("run-task", `Continuation ${nextIndex} for task ${taskId} already running (run ${existing.id}); skipping spawn`);
+      return;
+    }
+  } catch (err) { /* fall through to spawn if check fails */ }
+
+        wrapperCwd = getProjectCwd(tTask.projectId as string | null | undefined);
+      }
+    } catch { /* fallback to WORKSPACE_ROOT */ }
     const child = spawn(process.execPath, args, {
-      cwd: WORKSPACE_ROOT,
+      cwd: wrapperCwd,
       detached: true,
       stdio: "ignore",
       shell: false,
     });
     child.unref();
-    logger.info("run-task", `Spawned continuation ${nextIndex} for task ${taskId} (pid: ${child.pid})`);
+    logger.info("run-task", `Spawned continuation ${nextIndex} for task ${taskId} (pid: ${child.pid}, cwd: ${wrapperCwd})`);
   } catch (err) {
     logger.error("run-task", `Failed to spawn continuation for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -466,7 +511,7 @@ function postProjectRunReport(mission: ProjectRun): void {
       readAt: null,
     });
 
-    writeFileSync(INBOX_FILE, JSON.stringify(inboxData, null, 2), "utf-8");
+    writeJsonAtomic(INBOX_FILE, inboxData);
     logger.info("run-task", `Posted mission ${isComplete ? "completion" : "stalled"} report to inbox`);
   } catch (err) {
     logger.error("run-task", `Failed to post mission report: ${err instanceof Error ? err.message : String(err)}`);
@@ -559,7 +604,7 @@ function checkLoopAndEscalate(
         createdAt: new Date().toISOString(),
       });
 
-      writeFileSync(DECISIONS_FILE, JSON.stringify(decisions, null, 2), "utf-8");
+      writeJsonAtomic(DECISIONS_FILE, decisions);
       logger.warn("run-task", `Loop detected for task ${taskId} (${attempts} attempts). Decision created.`);
     } catch (err) {
       logger.error("run-task", `Failed to create loop decision for task ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
@@ -702,14 +747,15 @@ function handleProjectRunContinuation(
         args.push("--agent-teams");
       }
       try {
+        const chainCwd = getProjectCwd(task.projectId as string | null | undefined);
         const child = spawn(process.execPath, args, {
-          cwd: WORKSPACE_ROOT,
+          cwd: chainCwd,
           detached: true,
           stdio: "ignore",
           shell: false,
         });
         child.unref();
-        logger.info("run-task", `Mission ${missionId}: chained task ${task.id} (pid: ${child.pid})`);
+        logger.info("run-task", `Mission ${missionId}: chained task ${task.id} (pid: ${child.pid}, cwd: ${chainCwd})`);
       } catch (err) {
         logger.error("run-task", `Mission ${missionId}: failed to chain task ${task.id}: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -817,6 +863,18 @@ async function main() {
   }
 
   // 2. Validate task has an assigned agent
+  // A6-MED-6: refuse to spawn against inactive agents
+  if (task.assignedTo && task.assignedTo !== "me") {
+    try {
+      const agentsRaw = readFileSync(path.resolve(__dirname, "../../data/agents.json"), "utf-8");
+      const ad = JSON.parse(agentsRaw) as { agents: Array<{ id: string; status?: string; preferredRuntime?: string }> };
+      const ag = ad.agents.find((a) => a.id === task.assignedTo);
+      if (ag && ag.status !== "active") {
+        logger.error("run-task", `Task ${taskId} assigned to inactive agent ${task.assignedTo} (status: ${ag.status}); refusing spawn`);
+        process.exit(1);
+      }
+    } catch (err) { /* tolerate missing/malformed; fall through */ }
+  }
   if (!task.assignedTo || task.assignedTo === "me") {
     logger.error("run-task", `Task ${taskId} has no AI agent assigned (assignedTo: ${task.assignedTo})`);
     process.exit(1);
@@ -859,7 +917,7 @@ async function main() {
 
   // 7. Load execution config
   const config = loadConfig();
-  const { maxTurns, timeoutMinutes, skipPermissions, allowedTools } = config.execution;
+  const { timeoutMinutes, skipPermissions, allowedTools } = config.execution;
   const maxTaskContinuations = config.execution.maxTaskContinuations ?? 2;
   const useAgentTeams = agentTeams || config.execution.agentTeams;
 
@@ -920,7 +978,7 @@ async function main() {
       if (taskToUpdate && taskToUpdate.kanban !== "in-progress" && taskToUpdate.kanban !== "done") {
         taskToUpdate.kanban = "in-progress";
         taskToUpdate.updatedAt = new Date().toISOString();
-        writeFileSync(TASKS_FILE, JSON.stringify(tasksData, null, 2), "utf-8");
+        writeJsonAtomic(TASKS_FILE, tasksData);
         logger.info("run-task", `Marked task ${taskId} as in-progress`);
       }
     } catch (err) {
@@ -953,16 +1011,21 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
   // 10. Spawn Claude Code
   const runner = new AgentRunner(WORKSPACE_ROOT);
   try {
-    const result = await runner.spawnAgent({
+    const taskRuntime = task.runtime;
+    const taskCodexModel = task.codexModel;
+    const agentPref = loadAgentPreferredRuntime(task.assignedTo);
+    const effectiveRuntime = resolveRuntime(taskRuntime, agentPref);
+    logger.info("run-task", `Runtime resolution: task=${taskRuntime ?? "(none)"} agent=${agentPref ?? "(none)"} → effective=${effectiveRuntime}`);
+    const result = await executeTask(runner, {
       prompt,
-      maxTurns,
       timeoutMinutes,
       skipPermissions,
       allowedTools,
       agentTeams: useAgentTeams,
       cwd: getProjectCwd(task.projectId),
+      runtime: effectiveRuntime,
+      codexModel: taskCodexModel,
       onSpawned: (pid) => {
-        // Update the PID in active-runs immediately after spawn
         try {
           const runs = readActiveRuns();
           const run = runs.runs.find((r) => r.id === activeRunId);
@@ -974,8 +1037,13 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
       },
     });
 
-    // Parse cost/usage metadata from Claude Code JSON output
-    const meta = parseClaudeOutput(result.stdout);
+    const meta = result.meta;
+    // Persist tandem/dual-review transcript into task notes so the user can see both runtimes' work.
+    if ((effectiveRuntime === "tandem" || effectiveRuntime === "dual-review") && result.transcript) {
+      try {
+        appendTaskProgress(taskId, continuationIndex, result.transcript);
+      } catch { /* non-fatal */ }
+    }
 
     // Update run entry with final status + cost
     const runs = readActiveRuns();
@@ -983,10 +1051,9 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
     let finalStatus: "completed" | "failed" | "timeout" = "failed";
     let errorMsg = "";
 
-    // Detect if we should continue (timeout or max_turns exceeded)
-    const hitMaxTurns = meta.subtype === "error_max_turns";
+    // Detect if we should continue after a timeout.
     const hitTimeout = result.timedOut || meta.subtype === "error_timeout";
-    const shouldContinue = (hitMaxTurns || hitTimeout) && continuationIndex < maxTaskContinuations;
+    const shouldContinue = hitTimeout && continuationIndex < maxTaskContinuations;
 
     if (run) {
       run.pid = result.pid;
@@ -996,9 +1063,7 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of turns o
       if (shouldContinue) {
         // Session exhausted but we have continuations remaining — mark as completed (this session)
         run.status = "completed";
-        run.error = hitTimeout
-          ? `Session ${continuationIndex + 1} timed out — continuing`
-          : `Session ${continuationIndex + 1} hit max turns — continuing`;
+        run.error = `Session ${continuationIndex + 1} timed out — continuing`;
         finalStatus = "completed"; // This session is done, continuation takes over
       } else if (result.timedOut) {
         run.status = "timeout";

@@ -33,6 +33,8 @@ export interface AgentDefinition {
   status: AgentStatus;
   createdAt: string;
   updatedAt: string;
+  /** Default runtime for tasks delegated to this agent. Overridden by task.runtime. */
+  preferredRuntime?: "claude" | "codex" | "tandem" | "dual-review";
 }
 
 export interface AgentsFile {
@@ -50,6 +52,8 @@ export interface SkillDefinition {
   tags: string[];
   createdAt: string;
   updatedAt: string;
+  /** Default runtime when this skill is the primary one driving a task. */
+  preferredRuntime?: "claude" | "codex" | "tandem" | "dual-review";
 }
 
 export interface SkillsLibraryFile {
@@ -182,6 +186,10 @@ export interface Task {
   updatedAt: string;
   completedAt: string | null;
   deletedAt: string | null;
+  /** Runtime backend for this task. Resolution: task.runtime ?? agent.preferredRuntime ?? "claude". */
+  runtime?: "claude" | "codex" | "tandem" | "dual-review";
+  /** Optional codex model override (e.g. "gpt-5-codex"). Only consulted when runtime resolves to codex/tandem/dual-review. */
+  codexModel?: string;
 }
 
 export interface TasksFile {

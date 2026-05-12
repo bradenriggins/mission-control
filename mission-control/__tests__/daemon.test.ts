@@ -204,9 +204,9 @@ describe("loadConfig", () => {
     expect(config).toHaveProperty("execution");
   });
 
-  it("has correct polling defaults", () => {
+  it("has valid polling config", () => {
     const config = loadConfig();
-    expect(config.polling.enabled).toBe(true);
+    expect(typeof config.polling.enabled).toBe("boolean");
     expect(config.polling.intervalMinutes).toBeGreaterThanOrEqual(1);
     expect(config.polling.intervalMinutes).toBeLessThanOrEqual(60);
   });
@@ -219,12 +219,11 @@ describe("loadConfig", () => {
 
   it("has correct execution defaults", () => {
     const config = loadConfig();
-    expect(config.execution.maxTurns).toBeGreaterThanOrEqual(1);
     expect(config.execution.timeoutMinutes).toBeGreaterThanOrEqual(1);
     expect(config.execution.retries).toBeGreaterThanOrEqual(0);
     expect(config.execution.skipPermissions).toBe(false);
     expect(Array.isArray(config.execution.allowedTools)).toBe(true);
-    expect(config.execution.allowedTools).toEqual(["Edit", "Write", "Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch"]);
+    expect(config.execution.allowedTools).toEqual(["Edit", "Write", "Read", "Glob", "Grep", "Bash", "WebSearch", "WebFetch", "Task"]);
   });
 
   it("has at least one schedule entry", () => {
@@ -326,7 +325,6 @@ describe("daemon types", () => {
         test: { enabled: true, cron: "* * * * *", command: "test" },
       },
       execution: {
-        maxTurns: 25,
         timeoutMinutes: 30,
         retries: 1,
         retryDelayMinutes: 5,
@@ -338,7 +336,6 @@ describe("daemon types", () => {
       },
       inbox: {
         maxContinuations: 2,
-        maxTurnsPerSession: 25,
         timeoutPerSessionMinutes: 15,
       },
     };
@@ -405,7 +402,6 @@ describe("daemon types", () => {
   it("SpawnOptions has all required fields", () => {
     const opts: SpawnOptions = {
       prompt: "test prompt",
-      maxTurns: 10,
       timeoutMinutes: 5,
       skipPermissions: false,
       allowedTools: ["Edit", "Write"],

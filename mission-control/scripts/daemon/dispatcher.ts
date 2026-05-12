@@ -237,7 +237,6 @@ export class Dispatcher {
       // Spawn the Claude Code process
       const spawnPromise = this.runner.spawnAgent({
         prompt,
-        maxTurns: this.config.execution.maxTurns,
         timeoutMinutes: this.config.execution.timeoutMinutes,
         skipPermissions: this.config.execution.skipPermissions,
         allowedTools: this.config.execution.allowedTools,
@@ -597,7 +596,6 @@ export class Dispatcher {
     try {
       const result = await this.runner.spawnAgent({
         prompt,
-        maxTurns: this.config.execution.maxTurns,
         timeoutMinutes: this.config.execution.timeoutMinutes,
         skipPermissions: this.config.execution.skipPermissions,
         allowedTools: this.config.execution.allowedTools,

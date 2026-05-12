@@ -68,12 +68,26 @@ function AgentCard({
               <h3 className="font-semibold text-sm group-hover:text-primary transition-colors">
                 {agent.name}
               </h3>
-              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">
-                {agent.description}
+              <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1 min-h-[1rem]">
+                {agent.description || <span className="text-muted-foreground/40">No description</span>}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-1.5">
+            {agent.preferredRuntime && (
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums leading-none",
+                  agent.preferredRuntime === "codex" && "bg-emerald-500/15 text-emerald-400",
+                  agent.preferredRuntime === "tandem" && "bg-amber-500/15 text-amber-400",
+                  agent.preferredRuntime === "dual-review" && "bg-rose-500/15 text-rose-400",
+                  agent.preferredRuntime === "claude" && "bg-sky-500/15 text-sky-400",
+                )}
+                title={`Default runtime: ${agent.preferredRuntime}`}
+              >
+                {agent.preferredRuntime}
+              </span>
+            )}
             <CircleDot
               className={cn(
                 "h-3 w-3",

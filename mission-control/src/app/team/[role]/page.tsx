@@ -15,6 +15,7 @@ import { TaskDetailPanel } from "@/components/task-detail-panel";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { cn } from "@/lib/utils";
 import { useTasks, useGoals, useProjects, useInbox, useActivityLog, useAgents, useSkills, useDecisions } from "@/hooks/use-data";
 import { useActiveRunsContext as useActiveRuns } from "@/providers/active-runs-provider";
 import { useFastTaskPoll } from "@/hooks/use-fast-task-poll";
@@ -172,6 +173,20 @@ export default function TeamMemberPage() {
             <Badge variant={agent.status === "active" ? "default" : "secondary"} className="text-xs">
               {agent.status}
             </Badge>
+            {agent.preferredRuntime && (
+              <span
+                className={cn(
+                  "rounded px-1.5 py-0.5 text-[10px] font-medium tabular-nums leading-none",
+                  agent.preferredRuntime === "codex" && "bg-emerald-500/15 text-emerald-400",
+                  agent.preferredRuntime === "tandem" && "bg-amber-500/15 text-amber-400",
+                  agent.preferredRuntime === "dual-review" && "bg-rose-500/15 text-rose-400",
+                  agent.preferredRuntime === "claude" && "bg-sky-500/15 text-sky-400",
+                )}
+                title={`Default runtime: ${agent.preferredRuntime}`}
+              >
+                {agent.preferredRuntime}
+              </span>
+            )}
           </div>
           {editingDescription ? (
             <div className="flex items-center gap-2 mt-1">
