@@ -26,21 +26,21 @@ No student PII or student-identifying education-record content may reach Claude.
 - Formally reviewed de-identified data
 - Meridian-generated stamped safe payloads from trusted local adapters
 
-## NOT allowed (current loopholes per pass 2 audit)
-- `chat-server.js` redact-and-retry that sends `promptPrivacy.redactedText` to Claude after initial scan fails — this is a loophole.
-- `message_agent_worker.js` catching PII errors, redacting, marking sanitized, retrying.
-- Summary generator redacting and proceeding instead of pre-spawn block.
-- Job event persistence (test-job-events-runtime.js fails — `Jane Doe` leaks through nested fields).
+## Still active risk areas
+- Any Claude-bound helper that accepts assembled context must block before spawn unless the input is a Meridian-stamped safe payload.
+- Redaction is for local storage/display containment, not permission to send student records to Claude.
+- Safe Canvas and Cengage/MindTap adapters are still required before full student analytics utility is unlocked.
+- New prompt sources (memory, pad, bulletins, mentions, claims, recipes, uploads, reports, monitor evidence) remain adversarial-review surfaces.
 
 ## Required behavior
 Fail-closed BEFORE Claude spawn. No redact-then-spawn pattern for real student data.
 
 ## Tests of record
-- `node scripts/team/test-student-privacy-boundary.js` — passes ✓
-- `node scripts/team/test-help-monitor.js` — passes ✓ (safe evidence redaction OK)
-- `node scripts/team/test-job-events-runtime.js` — FAILS (job events leak)
-- `node scripts/team/test-summary-generator.js` — FAILS (redact-retry, not pre-block)
-- `node scripts/team/test-mode-tools-no-bare-bash.js` — FAILS (edit mode declares bare Bash)
+- `node scripts/team/test-student-privacy-boundary.js` — passes
+- `node scripts/team/test-help-monitor.js` — passes (safe evidence redaction OK)
+- `node scripts/team/test-job-events-runtime.js` — passes as of 2026-05-12
+- `node scripts/team/test-summary-generator.js` — passes as of 2026-05-12
+- `node scripts/team/test-mode-tools-no-bare-bash.js` — passes as of 2026-05-12
 
 ## Official refs
 - https://studentprivacy.ed.gov/content/personally-identifiable-information-education-records

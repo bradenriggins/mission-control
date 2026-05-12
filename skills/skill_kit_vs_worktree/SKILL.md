@@ -1,32 +1,28 @@
 ---
 name: skill_kit_vs_worktree
-description: >
-  Live kit (/opt/chcp-team-agent-kit) is hotfixes only. Non-urgent work goes in /opt/chcp-team-agent-kit-worktrees/<branch>/.
+description: Use the canonical VPS kit. Do not create duplicate worktrees unless Braden explicitly approves one for isolation.
 ---
+# Kit Working Directory Discipline
 
-# Kit vs Worktree: Where to Work
+**Hard rule:** The canonical CHCP kit is /opt/chcp-team-agent-kit. Do not assume duplicate worktrees exist.
 
-**Hard rule:** Default to a worktree. The live kit is for hotfixes only.
-
-## Live kit
+## Canonical kit
 - Path: `/opt/chcp-team-agent-kit`
 - Branch: `polish/fleet-fixes-2026-05-01` (current production branch)
-- Used by: all running sidecars (chcp-team-agent-chat@*, etc.)
-- **Touch only for hotfixes.** Any change here affects the live team immediately.
+- Used by: running Meridian/CHCP services and planning docs.
+- Work carefully: verify before and after writes, avoid broad refactors, and do not stomp unrelated dirty changes.
 
-## Worktrees
-- Path: `/opt/chcp-team-agent-kit-worktrees/<name>`
-- Each is an isolated checkout on its own branch.
-- Existing MC worktrees:
-  - `mc-reliability` (branch `mc/reliability`) — Goal 1: Reliability work
-  - `mc-monitor` (branch `mc/monitor`) — Goal 3: Monitor Omniscience work
-- Create a new one with `git worktree add` when a workstream needs isolation.
+## Temporary worktrees
+- There are no standing MC worktrees by default.
+- Create `/opt/chcp-team-agent-kit-worktrees/<name>` only when Braden explicitly approves isolation for a specific workstream.
+- A temporary worktree must have a clear owner, branch, purpose, and cleanup path.
+- Remove it when the work lands or is abandoned; do not leave duplicate planning trees lying around.
 
 ## How to apply
-- Branch off `polish/fleet-fixes-2026-05-01` for new work.
-- cd into the worktree before any edit.
-- Test in the worktree, then merge to the live branch when ready (humans approve).
-- Don't run two concurrent sessions in the same worktree — they'll race.
+- Before editing, run `git status --short` in the canonical kit and identify unrelated dirty changes.
+- Keep changes tightly scoped and verify with behavior probes.
+- If a task truly needs isolation, ask for approval and document the worktree in MC before creating it.
 
 ## When in doubt
-- "Is this urgent enough to risk affecting the live team right now?" If no → worktree.
+- Prefer one canonical source of truth over duplicate trees.
+- If isolation and source-of-truth discipline conflict, ask Braden before writing.
