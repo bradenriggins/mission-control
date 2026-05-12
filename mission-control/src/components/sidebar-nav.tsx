@@ -11,6 +11,7 @@ import {
   Lightbulb,
   FolderOpen,
   Zap,
+  ShieldCheck,
 } from "lucide-react";
 
 const links = [
@@ -21,6 +22,7 @@ const links = [
   { href: "/brain-dump", label: "Brain Dump", icon: Lightbulb },
   { href: "/ventures", label: "Ventures", icon: FolderOpen },
   { href: "/autopilot", label: "Autopilot", icon: Zap },
+  { href: "/autonomy", label: "Autonomy", icon: ShieldCheck },
 ];
 
 export function SidebarNav() {

@@ -24,7 +24,9 @@ import type {
   SafetyLimitsFile,
   ServiceCatalogFile,
   FieldTaskTemplatesFile,
+  AutonomyControlPolicyFile,
 } from "./types";
+import { createDefaultAutonomyControlPolicy, normalizeAutonomyControlPolicy } from "./autonomy-control";
 
 const DATA_DIR = path.join(process.cwd(), "data");
 const CHECKPOINTS_DIR = path.join(DATA_DIR, "checkpoints");
@@ -365,6 +367,7 @@ const fileMutexes = {
   approvalConfig: new Mutex(),
   fieldTemplates: new Mutex(),
   safetyLimits: new Mutex(),
+  autonomyControlPolicy: new Mutex(),
 };
 
 // ─── Read functions (no locking needed — reads are safe) ──────────────────────
@@ -477,6 +480,15 @@ export async function getDaemonConfig(): Promise<Record<string, unknown>> {
   }
 }
 
+export async function getAutonomyControlPolicy(): Promise<AutonomyControlPolicyFile> {
+  try {
+    const raw = await readFile(filePath("autonomy-policy.json"), "utf-8");
+    return normalizeAutonomyControlPolicy(JSON.parse(raw));
+  } catch {
+    return createDefaultAutonomyControlPolicy();
+  }
+}
+
 // ─── Save functions (mutex-protected to prevent concurrent write corruption) ──
 
 export async function saveTasks(data: TasksFile): Promise<void> {
@@ -563,6 +575,14 @@ export async function saveActiveRuns(data: ActiveRunsFile): Promise<void> {
   await withDataWriteLock(filePath("active-runs.json"), async () => {
     await fileMutexes.activeRuns.runExclusive(async () => {
       await _writeJson("active-runs.json", data);
+    });
+  });
+}
+
+export async function saveAutonomyControlPolicy(data: AutonomyControlPolicyFile): Promise<void> {
+  await withDataWriteLock(filePath("autonomy-policy.json"), async () => {
+    await fileMutexes.autonomyControlPolicy.runExclusive(async () => {
+      await _writeJson("autonomy-policy.json", normalizeAutonomyControlPolicy(data));
     });
   });
 }
@@ -839,6 +859,23 @@ export async function mutateDaemonConfig<T>(fn: (data: Record<string, unknown>) 
       }
       const result = await fn(data);
       await _writeJson("daemon-config.json", data);
+      return result;
+    });
+  });
+}
+
+export async function mutateAutonomyControlPolicy<T>(fn: (data: AutonomyControlPolicyFile) => Promise<T>): Promise<T> {
+  return withDataWriteLock(filePath("autonomy-policy.json"), async () => {
+    return fileMutexes.autonomyControlPolicy.runExclusive(async () => {
+      let data: AutonomyControlPolicyFile;
+      try {
+        const raw = await readFile(filePath("autonomy-policy.json"), "utf-8");
+        data = normalizeAutonomyControlPolicy(JSON.parse(raw));
+      } catch {
+        data = createDefaultAutonomyControlPolicy();
+      }
+      const result = await fn(data);
+      await _writeJson("autonomy-policy.json", normalizeAutonomyControlPolicy(data));
       return result;
     });
   });

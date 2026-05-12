@@ -33,6 +33,7 @@ import {
   Lock,
   KeyRound,
   Sparkles,
+  ShieldCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -50,6 +51,7 @@ const mainLinks = [
   { href: "/brain-dump", label: "Brain Dump", icon: Lightbulb },
   { href: "/checkpoints", label: "Checkpoints", icon: Flag },
   { href: "/autopilot", label: "Autopilot", icon: Zap },
+  { href: "/autonomy", label: "Autonomy", icon: ShieldCheck },
   { href: "/guide", label: "Guide", icon: BookOpen },
 ];
 

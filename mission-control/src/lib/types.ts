@@ -350,6 +350,64 @@ export interface ActiveRunsFile {
   runs: ActiveRun[];
 }
 
+// ─── Mission Control Autonomy Control Plane ────────────────────────────────
+
+export type AutonomyControlPolicyScope = "none" | "assigned" | "project" | "tagged" | "blocked";
+export type AutonomyControlAdmission = "eligible" | "requires_approval" | "blocked";
+export type AutonomyApprovalRule = AutonomyControlAdmission;
+
+export interface AutonomyAgentPolicy {
+  enabled: boolean;
+  scope: AutonomyControlPolicyScope;
+  allowedProjectIds?: string[];
+  allowedTags?: string[];
+  runtimeProfileId?: string;
+  toolProfileId?: string;
+  requireDualReview?: boolean;
+  maxParallelTasks?: number;
+}
+
+export interface AutonomyProjectPolicy {
+  enabled: boolean;
+  scope: AutonomyControlPolicyScope;
+  allowedAgentIds?: string[];
+  requiredTags?: string[];
+  approvalRequirement?: "always" | "privacy-risk" | "high-risk" | "none";
+}
+
+export interface AutonomyRuntimeProfile {
+  runtime?: "claude" | "codex" | "tandem" | "dual-review";
+  requireDualReview?: boolean;
+  maxParallelTasks?: number;
+}
+
+export interface AutonomyToolProfile {
+  allowedTools?: string[];
+  forbiddenTools?: string[];
+  bashAllowed?: boolean;
+  externalWriteAllowed?: boolean;
+}
+
+export interface AutonomyControlPolicyFile {
+  version: 1;
+  enabled: boolean;
+  defaultScope: AutonomyControlPolicyScope;
+  agentPolicies: Record<string, AutonomyAgentPolicy>;
+  projectPolicies: Record<string, AutonomyProjectPolicy>;
+  runtimeProfiles: Record<string, AutonomyRuntimeProfile>;
+  toolProfiles: Record<string, AutonomyToolProfile>;
+  approvals: {
+    privacyRisk: AutonomyApprovalRule;
+    unknownRuntime: AutonomyApprovalRule;
+    toolProfileViolation: AutonomyApprovalRule;
+  };
+  privacy: {
+    keywords: string[];
+  };
+  updatedAt: string | null;
+  updatedBy: string | null;
+}
+
 // ─── Project Runs (continuous project execution) ────────────────────────────
 
 export type ProjectRunStatus = "running" | "completed" | "stopped" | "stalled";
