@@ -111,7 +111,7 @@ export function buildPostRunVerificationCommands(projectId: string | null | unde
   const commands: VerificationCommand[] = [
     {
       label: "Mission Control drift detector",
-      command: "/usr/local/bin/mc-drift-report.sh",
+      command: "/usr/local/bin/mc-drift-report.sh --check",
       cwd: DEFAULT_MC_ROOT,
       timeoutMs: 120_000,
     },

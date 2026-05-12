@@ -5,7 +5,8 @@ import {
   Plus, CheckSquare, Target, Lightbulb, FolderOpen, Sparkles,
   Mail, HelpCircle, Activity, User, Search, Code, Megaphone, BarChart3,
   AlertTriangle, CircleDot, ShieldAlert, Rocket, Users, Zap, Database, Square,
-  Radio, Shield,
+  Radio, Shield, ShieldCheck, FileSearch, Type, Server, Map as MapIcon, BookOpen, Repeat,
+  PenTool, GraduationCap, Scale, Compass, ClipboardCheck, Wrench, Bug,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -37,8 +38,7 @@ import { DashboardSkeleton } from "@/components/skeletons";
 import { ErrorState } from "@/components/error-state";
 import { Tip } from "@/components/ui/tip";
 import { FinancialOverviewCard } from "@/components/field-ops/financial-overview-card";
-import { AGENT_ROLES } from "@/lib/types";
-import type { AgentRole } from "@/lib/types";
+import type { AgentDefinition } from "@/lib/types";
 import type { TaskFormData } from "@/components/task-form";
 import { apiFetch } from "@/lib/api-client";
 import { showSuccess, showError } from "@/lib/toast";
@@ -56,17 +56,34 @@ function formatRelativeTime(isoString: string): string {
   return `${Math.floor(hours / 24)}d ago`;
 }
 
-const agentIcons: Record<AgentRole, typeof User> = {
-  me: User,
-  researcher: Search,
-  developer: Code,
-  marketer: Megaphone,
-  "business-analyst": BarChart3,
+const agentIcons: Record<string, typeof User> = {
+  User,
+  Search,
+  Code,
+  Megaphone,
+  BarChart3,
+  Bug,
+  ShieldCheck,
+  Activity,
+  FileSearch,
+  Type,
+  Server,
+  Map: MapIcon,
+  Users,
+  BookOpen,
+  Repeat,
+  PenTool,
+  Shield,
+  GraduationCap,
+  Scale,
+  Compass,
+  ClipboardCheck,
+  Wrench,
 };
 
 export default function CommandCenterPage() {
   const { data, loading, error, refetch } = useDashboardData();
-  const { isRunning: daemonRunning, status: daemonStatus, start: startDaemon, stop: stopDaemon } = useDaemon();
+  const { isRunning: daemonRunning, status: daemonStatus } = useDaemon();
   const { runningTaskIds, isProjectRunning, isProjectRunActive, runProject, stopProject } = useActiveRuns();
   const { missions: fieldMissions } = useFieldMissions();
   const { tasks: fieldTasks } = useFieldTasks();
@@ -87,6 +104,7 @@ export default function CommandCenterPage() {
   const tasks = data?.tasks ?? [];
   const goals = data?.goals ?? [];
   const projects = data?.projects ?? [];
+  const agents = data?.agents ?? [];
   const unprocessedEntries = data?.entries ?? [];
   const unreadMessages = data?.messages ?? [];
   const pendingDecisions = data?.decisions ?? [];
@@ -96,40 +114,49 @@ export default function CommandCenterPage() {
   const longTermGoals = goals.filter((g) => g.type === "long-term");
   const milestones = goals.filter((g) => g.type === "medium-term");
 
-  // Agent workload (enhanced)
+  // Crew workload is driven by the live agent registry, not the legacy built-in roles.
   const pendingDecisionTaskIds = new Set(
     pendingDecisions.filter((d) => d.taskId).map((d) => d.taskId as string)
   );
-  const agentWorkload = AGENT_ROLES.filter((r) => r.id !== "me").map((role) => {
-    const agentTasks = tasks.filter((t) => t.assignedTo === role.id && t.kanban !== "done");
-    const inProgress = agentTasks.filter((t) => t.kanban === "in-progress");
-    const withDeps = agentTasks.filter((t) => {
-      if (!t.blockedBy || t.blockedBy.length === 0) return false;
-      return t.blockedBy.some((depId) => {
-        const dep = tasks.find((d) => d.id === depId);
-        return dep && dep.kanban !== "done";
+  const agentWorkload = agents
+    .filter((agent: AgentDefinition) => agent.status === "active" && agent.id !== "me")
+    .map((agent: AgentDefinition) => {
+      const agentTasks = tasks.filter((t) => t.assignedTo === agent.id && t.kanban !== "done");
+      const inProgress = agentTasks.filter((t) => t.kanban === "in-progress");
+      const withDeps = agentTasks.filter((t) => {
+        if (!t.blockedBy || t.blockedBy.length === 0) return false;
+        return t.blockedBy.some((depId) => {
+          const dep = tasks.find((d) => d.id === depId);
+          return dep && dep.kanban !== "done";
+        });
       });
+      const withDecisions = agentTasks.filter((t) => pendingDecisionTaskIds.has(t.id));
+      const currentTask = inProgress[0];
+      const impededCount = withDeps.length + withDecisions.length;
+      const status: "idle" | "on-track" | "dependencies" | "awaiting-decision" | "overloaded" =
+        agentTasks.length === 0 ? "idle" :
+        agentTasks.length >= 5 ? "overloaded" :
+        withDecisions.length > 0 ? "awaiting-decision" :
+        withDeps.length > 0 ? "dependencies" :
+        "on-track";
+      return {
+        id: agent.id,
+        label: agent.name,
+        icon: agent.icon,
+        activeCount: agentTasks.length,
+        inProgressCount: inProgress.length,
+        dependencyCount: withDeps.length,
+        awaitingDecisionCount: withDecisions.length,
+        impededCount,
+        currentTask,
+        status,
+      };
+    })
+    .sort((a, b) => {
+      if (a.status === "idle" && b.status !== "idle") return 1;
+      if (a.status !== "idle" && b.status === "idle") return -1;
+      return b.activeCount - a.activeCount || a.label.localeCompare(b.label);
     });
-    const withDecisions = agentTasks.filter((t) => pendingDecisionTaskIds.has(t.id));
-    const currentTask = inProgress[0];
-    const impededCount = withDeps.length + withDecisions.length;
-    const status: "idle" | "on-track" | "dependencies" | "awaiting-decision" | "overloaded" =
-      agentTasks.length === 0 ? "idle" :
-      agentTasks.length >= 5 ? "overloaded" :
-      withDecisions.length > 0 ? "awaiting-decision" :
-      withDeps.length > 0 ? "dependencies" :
-      "on-track";
-    return {
-      ...role,
-      activeCount: agentTasks.length,
-      inProgressCount: inProgress.length,
-      dependencyCount: withDeps.length,
-      awaitingDecisionCount: withDecisions.length,
-      impededCount,
-      currentTask,
-      status,
-    };
-  });
 
   // Attention Required items
   const doQuadrantMyTasks = tasks.filter(
@@ -316,8 +343,8 @@ export default function CommandCenterPage() {
                   <div>
                     <p className="text-sm font-medium">Deploy AI agents</p>
                     <p className="text-xs text-muted-foreground mt-0.5">
-                      Assign tasks to Researcher, Developer, Marketer, or Business Analyst agents.
-                      They work through Claude Code and report back here.
+                      Assign tasks to specialized Meridian agents.
+                      They work through the configured runtime and report back here.
                     </p>
                   </div>
                 </CardContent>
@@ -405,9 +432,8 @@ export default function CommandCenterPage() {
                       size="sm"
                       variant="outline"
                       className="text-xs gap-1.5 text-green-500 border-green-500/30 hover:bg-green-500/10"
-                      onClick={(e) => { e.preventDefault(); startDaemon(); }}
                     >
-                      <Rocket className="h-3 w-3" /> Launch
+                      <Rocket className="h-3 w-3" /> Open
                     </Button>
                   </Tip>
                 ) : (
@@ -416,9 +442,8 @@ export default function CommandCenterPage() {
                       size="sm"
                       variant="destructive"
                       className="text-xs gap-1.5"
-                      onClick={(e) => { e.preventDefault(); stopDaemon(); }}
                     >
-                      <Square className="h-3 w-3" /> Stop
+                      <Square className="h-3 w-3" /> Review
                     </Button>
                   </Tip>
                 )}
@@ -664,7 +689,7 @@ export default function CommandCenterPage() {
           <CardContent>
             <div className="space-y-3">
               {agentWorkload.map((agent) => {
-                const Icon = agentIcons[agent.id];
+                const Icon = agentIcons[agent.icon] ?? User;
                 const statusIndicator =
                   agent.status === "idle" ? "bg-muted-foreground/40" :
                   agent.status === "overloaded" ? "bg-red-500" :

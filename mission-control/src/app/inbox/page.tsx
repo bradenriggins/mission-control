@@ -1,20 +1,19 @@
 "use client";
 
 import { useState, useCallback, useMemo, useEffect } from "react";
-import { Inbox, Send, User, Search, Code, Megaphone, BarChart3, Mail, MailOpen, Archive, Plus, Reply, MessageSquare, ChevronRight, ChevronDown, Loader2, Bot, Square } from "lucide-react";
+import { Inbox, Send, User, Search, Code, Megaphone, BarChart3, Mail, MailOpen, Archive, Plus, Reply, MessageSquare, ChevronRight, ChevronDown, Loader2, Bot, Square, Bug, ShieldCheck, Activity, FileSearch, Type, Server, Map as MapIcon, Users, BookOpen, Repeat, PenTool, Shield, GraduationCap, Scale, Compass, ClipboardCheck, Wrench } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { EmptyState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { BreadcrumbNav } from "@/components/breadcrumb-nav";
-import { useInbox, useTasks } from "@/hooks/use-data";
+import { useAgents, useInbox, useTasks } from "@/hooks/use-data";
 import { MessageRowSkeleton } from "@/components/skeletons";
 import { ErrorState } from "@/components/error-state";
 import { Tip } from "@/components/ui/tip";
 import { showInfo, showError as showErrorToast } from "@/lib/toast";
 import type { AgentRole, InboxMessage, MessageType } from "@/lib/types";
-import { AGENT_ROLES } from "@/lib/types";
 import {
   Dialog,
   DialogContent,
@@ -33,12 +32,29 @@ import { Label } from "@/components/ui/label";
 
 // ─── Constants ──────────────────────────────────────────────────────────────
 
-const agentIcons: Record<AgentRole, typeof User> = {
-  me: User,
-  researcher: Search,
-  developer: Code,
-  marketer: Megaphone,
-  "business-analyst": BarChart3,
+const agentIcons: Record<string, typeof User> = {
+  User,
+  Search,
+  Code,
+  Megaphone,
+  BarChart3,
+  Bug,
+  ShieldCheck,
+  Activity,
+  FileSearch,
+  Type,
+  Server,
+  Map: MapIcon,
+  Users,
+  BookOpen,
+  Repeat,
+  PenTool,
+  Shield,
+  GraduationCap,
+  Scale,
+  Compass,
+  ClipboardCheck,
+  Wrench,
 };
 
 const typeColors: Record<MessageType, string> = {
@@ -126,13 +142,14 @@ function groupIntoThreads(messages: InboxMessage[]): Thread[] {
 export default function InboxPage() {
   const { messages, loading, create: createMessage, update: updateMessage, error: inboxError, refetch } = useInbox();
   const { tasks } = useTasks();
+  const { agents } = useAgents();
   const [filterAgent, setFilterAgent] = useState<string>("all");
   const [filterStatus, setFilterStatus] = useState<string>("all");
   const [expandedThread, setExpandedThread] = useState<string | null>(null);
   const [composeOpen, setComposeOpen] = useState(false);
 
   // Compose form state
-  const [composeTo, setComposeTo] = useState<AgentRole>("developer");
+  const [composeTo, setComposeTo] = useState<AgentRole>("team-success-engineer");
   const [composeType, setComposeType] = useState<MessageType>("delegation");
   const [composeSubject, setComposeSubject] = useState("");
   const [composeBody, setComposeBody] = useState("");
@@ -141,6 +158,19 @@ export default function InboxPage() {
   // Track which threads have pending agent responses (server-polled)
   interface RespondingInfo { runId: string; agent: string; since: number; sessionIndex: number }
   const [respondingThreads, setRespondingThreads] = useState<Map<string, RespondingInfo>>(new Map());
+
+  const activeAgents = useMemo(() => agents.filter((agent) => agent.status === "active"), [agents]);
+  const composeAgents = useMemo(() => activeAgents.filter((agent) => agent.id !== "me"), [activeAgents]);
+  const getAgent = useCallback((id: string) => agents.find((agent) => agent.id === id), [agents]);
+  const getAgentLabel = useCallback((id: string) => {
+    if (id === "system") return "System";
+    if (id === "me") return "Me";
+    return getAgent(id)?.name ?? id;
+  }, [getAgent]);
+  const getAgentIcon = useCallback((id: string) => {
+    const agent = getAgent(id);
+    return agentIcons[agent?.icon ?? id] ?? User;
+  }, [getAgent]);
 
   // Poll /api/inbox/respond/status every 3 seconds to track active runs
   useEffect(() => {
@@ -287,11 +317,11 @@ export default function InboxPage() {
     setComposeTaskId("none");
 
     if (composeTo !== "me" && created) {
-      const agentLabel = AGENT_ROLES.find((r) => r.id === composeTo)?.label ?? composeTo;
+      const agentLabel = getAgentLabel(composeTo);
       const threadKey = normalizeSubject(composeSubject);
       triggerAutoRespond(created.id, agentLabel, threadKey);
     }
-  }, [createMessage, composeTo, composeType, composeSubject, composeBody, composeTaskId, triggerAutoRespond]);
+  }, [createMessage, composeTo, composeType, composeSubject, composeBody, composeTaskId, getAgentLabel, triggerAutoRespond]);
 
   const formatDate = (iso: string) => {
     const d = new Date(iso);
@@ -357,8 +387,9 @@ export default function InboxPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All agents</SelectItem>
-            {AGENT_ROLES.map((r) => (
-              <SelectItem key={r.id} value={r.id}>{r.label}</SelectItem>
+            <SelectItem value="system">System</SelectItem>
+            {activeAgents.map((agent) => (
+              <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -419,7 +450,7 @@ export default function InboxPage() {
                     {/* Participant icons */}
                     <div className="flex items-center -space-x-1">
                       {participantIds.slice(0, 3).map((pid) => {
-                        const Icon = agentIcons[pid as AgentRole] ?? User;
+                        const Icon = getAgentIcon(pid);
                         return <Icon key={pid} className="h-3.5 w-3.5 text-muted-foreground" />;
                       })}
                     </div>
@@ -469,7 +500,7 @@ export default function InboxPage() {
                     {/* Message list */}
                     <div className="space-y-0">
                       {thread.messages.map((msg, idx) => {
-                        const FromIcon = agentIcons[msg.from as AgentRole] ?? User;
+                        const FromIcon = getAgentIcon(msg.from);
                         const isLast = idx === thread.messages.length - 1;
                         return (
                           <div
@@ -478,7 +509,7 @@ export default function InboxPage() {
                           >
                             <div className="flex items-center gap-2 mb-1">
                               <FromIcon className="h-3 w-3 text-muted-foreground" />
-                              <span className="text-xs font-medium">{msg.from} → {msg.to}</span>
+                              <span className="text-xs font-medium">{getAgentLabel(msg.from)} → {getAgentLabel(msg.to)}</span>
                               <Badge className={`text-[10px] h-4 px-1 ${typeColors[msg.type]}`}>{msg.type}</Badge>
                               <span className="text-xs text-muted-foreground ml-auto">{formatDate(msg.createdAt)}</span>
                             </div>
@@ -522,14 +553,14 @@ export default function InboxPage() {
                       </Tip>
                       {/* Ask agent to respond — shown when user's message is the latest */}
                       {thread.latest.from === "me" && thread.latest.to !== "me" && (
-                        <Tip content={`Ask ${AGENT_ROLES.find((r) => r.id === thread.latest.to)?.label ?? thread.latest.to} to compose a reply`}>
+                        <Tip content={`Ask ${getAgentLabel(thread.latest.to)} to compose a reply`}>
                           <Button
                             size="sm"
                             variant="outline"
                             className="h-7 text-xs gap-1"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const agentLabel = AGENT_ROLES.find((r) => r.id === thread.latest.to)?.label ?? thread.latest.to;
+                              const agentLabel = getAgentLabel(thread.latest.to);
                               triggerAutoRespond(thread.latest.id, agentLabel, thread.key);
                             }}
                           >
@@ -578,8 +609,8 @@ export default function InboxPage() {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {AGENT_ROLES.filter((r) => r.id !== "me").map((r) => (
-                      <SelectItem key={r.id} value={r.id}>{r.label}</SelectItem>
+                    {composeAgents.map((agent) => (
+                      <SelectItem key={agent.id} value={agent.id}>{agent.name}</SelectItem>
                     ))}
                   </SelectContent>
                 </Select>

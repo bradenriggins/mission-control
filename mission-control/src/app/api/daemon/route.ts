@@ -80,6 +80,9 @@ export async function POST(request: Request) {
     const body = await request.json();
     const action = body.action;
 
+    const ownerCheck = await requireOwner(body as Record<string, unknown>);
+    if (ownerCheck) return ownerCheck;
+
     if (action === "start") {
       const pid = getPid();
       if (pid && isProcessRunning(pid)) {

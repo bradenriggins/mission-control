@@ -73,7 +73,7 @@ interface DaemonData {
   isLoading: boolean;
   error: string | null;
   start: (masterPassword?: string) => Promise<void>;
-  stop: () => Promise<void>;
+  stop: (masterPassword?: string) => Promise<void>;
   updateConfig: (updates: Partial<DaemonConfig>) => Promise<void>;
   refetch: () => Promise<void>;
 }
@@ -146,12 +146,14 @@ export function useDaemon(): DaemonData {
     }
   }, [refetch]);
 
-  const stop = useCallback(async () => {
+  const stop = useCallback(async (masterPassword?: string) => {
     try {
+      const payload: Record<string, unknown> = { action: "stop" };
+      if (masterPassword) payload.masterPassword = masterPassword;
       const res = await apiFetch("/api/daemon", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "stop" }),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) {
         const data = await res.json();
@@ -160,6 +162,7 @@ export function useDaemon(): DaemonData {
       setTimeout(refetch, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to stop daemon");
+      throw err;
     }
   }, [refetch]);
 

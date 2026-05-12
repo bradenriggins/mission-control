@@ -49,9 +49,10 @@ describe("resolveProjectCwd", () => {
 });
 
 describe("post-run verification plan", () => {
-  it("always includes the MC drift detector", () => {
+  it("always includes the non-posting MC drift detector", () => {
     const commands = buildPostRunVerificationCommands("proj_any", "/var/lib/mission-control/projects/saas");
-    expect(commands.map((command) => command.label)).toContain("Mission Control drift detector");
+    const drift = commands.find((command) => command.label === "Mission Control drift detector");
+    expect(drift?.command).toBe("/usr/local/bin/mc-drift-report.sh --check");
   });
 
   it("adds MC tests for Mission Control project work", () => {

@@ -77,6 +77,11 @@ export default function AutopilotPage() {
   const [showStartPw, setShowStartPw] = useState(false);
   const [startError, setStartError] = useState("");
   const [starting, setStarting] = useState(false);
+  const [showStopDialog, setShowStopDialog] = useState(false);
+  const [stopPassword, setStopPassword] = useState("");
+  const [showStopPw, setShowStopPw] = useState(false);
+  const [stopError, setStopError] = useState("");
+  const [stopping, setStopping] = useState(false);
 
   async function handleConfirmStart() {
     if (!startPassword.trim()) {
@@ -93,6 +98,24 @@ export default function AutopilotPage() {
       setStartError(err instanceof Error ? err.message : "Failed to start daemon");
     } finally {
       setStarting(false);
+    }
+  }
+
+  async function handleConfirmStop() {
+    if (!stopPassword.trim()) {
+      setStopError("Master password is required.");
+      return;
+    }
+    setStopping(true);
+    setStopError("");
+    try {
+      await stop(stopPassword.trim());
+      setShowStopDialog(false);
+      setStopPassword("");
+    } catch (err) {
+      setStopError(err instanceof Error ? err.message : "Failed to stop daemon");
+    } finally {
+      setStopping(false);
     }
   }
 
@@ -231,7 +254,12 @@ export default function AutopilotPage() {
         <div className="flex gap-2">
           {isRunning ? (
             <Tip content="Stop all autonomous processing">
-              <Button variant="destructive" size="sm" onClick={stop}>
+              <Button variant="destructive" size="sm" onClick={() => {
+                setStopPassword("");
+                setStopError("");
+                setShowStopPw(false);
+                setShowStopDialog(true);
+              }}>
                 <Square className="h-4 w-4 mr-2" />
                 Disengage Autopilot
               </Button>
@@ -279,7 +307,7 @@ export default function AutopilotPage() {
         </span>
         <span className="flex items-center gap-2" title="Claude Max subscription — usage is included, not metered.">
           <span className="font-semibold">{status.stats.tasksCompleted}</span>
-          <span className="text-muted-foreground">turns on Max (no metered cost)</span>
+          <span className="text-muted-foreground">verified completions (Max included)</span>
         </span>
       </div>
 
@@ -623,7 +651,7 @@ export default function AutopilotPage() {
                       </p>
                       <p className="text-xs text-muted-foreground">
                         Agent: {entry.agentId} &middot; {formatDuration(entry.durationMinutes)}
-                        {entry.costUsd != null && entry.costUsd > 0 && ` · $${entry.costUsd.toFixed(4)}`}
+                        {entry.numTurns != null && ` · ${entry.numTurns} turn${entry.numTurns === 1 ? "" : "s"}`}
                         {entry.error && ` \u2014 ${entry.error.slice(0, 80)}`}
                       </p>
                     </div>
@@ -739,6 +767,92 @@ export default function AutopilotPage() {
                 onClick={handleConfirmStart}
               >
                 {starting ? "Starting..." : "Launch Autopilot"}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Daemon Stop Password Dialog */}
+      <Dialog open={showStopDialog} onOpenChange={(open) => {
+        if (!open) {
+          setShowStopDialog(false);
+          setStopPassword("");
+          setStopError("");
+        }
+      }}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Lock className="h-5 w-5" />
+              Disengage Autopilot
+            </DialogTitle>
+            <DialogDescription>
+              Stopping the daemon halts autonomous dispatch. Enter your master password to confirm.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <Label htmlFor="daemon-stop-pw">Master Password</Label>
+              <div className="relative">
+                <Input
+                  id="daemon-stop-pw"
+                  type={showStopPw ? "text" : "password"}
+                  placeholder="Enter your master password"
+                  value={stopPassword}
+                  onChange={(e) => {
+                    setStopPassword(e.target.value);
+                    setStopError("");
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      handleConfirmStop();
+                    }
+                  }}
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  onClick={() => setShowStopPw((prev) => !prev)}
+                >
+                  {showStopPw ? (
+                    <EyeOff className="h-4 w-4" />
+                  ) : (
+                    <Eye className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {stopError && (
+              <div className="flex items-center gap-2 text-xs text-red-400">
+                <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                <span>{stopError}</span>
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setShowStopDialog(false);
+                  setStopPassword("");
+                  setStopError("");
+                }}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                size="sm"
+                disabled={stopping || !stopPassword.trim()}
+                onClick={handleConfirmStop}
+              >
+                {stopping ? "Stopping..." : "Disengage Autopilot"}
               </Button>
             </div>
           </div>
