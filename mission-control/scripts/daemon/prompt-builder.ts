@@ -4,6 +4,8 @@ import { logger } from "./logger";
 import { assertPromptPrivacyPreflight, fenceTaskData, enforcePromptLimit } from "./security";
 import type { ProjectRunsFile, ProjectRunTaskEntry } from "./types";
 
+
+const MC_DATA_DIR = process.env.CHCP_MC_DATA_DIR || "/var/lib/mission-control/data";
 // Paths relative to mission-control/
 const DATA_DIR = path.resolve(__dirname, "../../data");
 const FIELD_OPS_DIR = path.join(DATA_DIR, "field-ops");
@@ -171,19 +173,19 @@ function buildSOP(agentId: string, task: TaskDef): string {
     "## Standard Operating Procedures",
     "",
     "You MUST follow these steps:",
-    "1. Read `/var/lib/mission-control/data/ai-context.md` for current state",
+    "1. Read `" + MC_DATA_DIR + "/ai-context.md` for current state",
     `2. Check inbox for messages addressed to you: filter \`to: "${agentId}"\``,
     "3. Execute the work described in the task",
     "4. When done, write a clear summary of what was accomplished, results, and any follow-up needed",
     "",
     "**IMPORTANT — Do NOT perform bookkeeping yourself.** The system automatically:",
     "- Marks the task as done in tasks.json",
-    "- Posts your completion report to /var/lib/mission-control/data/inbox.json (using your summary output)",
-    "- Logs the activity event to /var/lib/mission-control/data/activity-log.json",
+    "- Posts your completion report to " + MC_DATA_DIR + "/inbox.json (using your summary output)",
+    "- Logs the activity event to " + MC_DATA_DIR + "/activity-log.json",
     "- Regenerates ai-context.md",
     "",
     "Do NOT change the task's kanban status, completedAt, or other top-level fields.",
-    "Do NOT write to /var/lib/mission-control/data/inbox.json or /var/lib/mission-control/data/activity-log.json.",
+    "Do NOT write to " + MC_DATA_DIR + "/inbox.json or " + MC_DATA_DIR + "/activity-log.json.",
     "Do NOT run `pnpm gen:context`. Focus entirely on executing the task.",
   ];
 
@@ -191,7 +193,7 @@ function buildSOP(agentId: string, task: TaskDef): string {
     lines.push("");
     lines.push("## Subtask Progress Reporting");
     lines.push("");
-    lines.push("Do NOT edit `/var/lib/mission-control/data/tasks.json` for subtask bookkeeping.");
+    lines.push("Do NOT edit `" + MC_DATA_DIR + "/tasks.json` for subtask bookkeeping.");
     lines.push("As you work, keep track of completed subtasks privately and include a concise `Subtasks completed:` section in your final summary.");
     lines.push("Mission Control owns task state updates under its data lock after the run completes.");
   }
@@ -523,7 +525,7 @@ export function buildScheduledPrompt(command: string): string {
 
   // Fallback: generic prompt
   logger.warn("prompt-builder", `No command file found for /${command}, using generic prompt`);
-  const fallback = `Run the /${command} workflow. Read /var/lib/mission-control/data/ai-context.md first for context.`;
+  const fallback = `Run the /${command} workflow. Read ${MC_DATA_DIR}/ai-context.md first for context.`;
   assertPromptPrivacyPreflight(fallback);
   return fallback;
 }

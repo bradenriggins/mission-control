@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "fs";
 
-export const AUTONOMY_MODE_FILE = "/etc/mission-control/autonomy-mode.conf";
+export const AUTONOMY_MODE_FILE = (process.env.CHCP_MC_ETC_DIR || "/etc/mission-control") + "/autonomy-mode.conf";
 
 export type AutonomyMode = "EXPLORATION" | "SUPERVISED" | "AUTONOMOUS" | "UNKNOWN";
 

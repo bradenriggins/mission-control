@@ -13,7 +13,7 @@ import { evaluateAutonomyDryRun } from "@/lib/autonomy-control";
 
 export const dynamic = "force-dynamic";
 
-const PROJECT_CWD_MAP = "/etc/mission-control/project-cwds.json";
+const PROJECT_CWD_MAP = (process.env.CHCP_MC_ETC_DIR || "/etc/mission-control") + "/project-cwds.json";
 
 function readProjectCwdMap(): Record<string, string> {
   try {

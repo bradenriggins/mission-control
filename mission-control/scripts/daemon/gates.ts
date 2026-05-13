@@ -2,10 +2,10 @@ import { existsSync, readFileSync } from "fs";
 import { execFileSync, execSync } from "child_process";
 import path from "path";
 
-const DEFAULT_PROJECT_CWDS_FILE = "/etc/mission-control/project-cwds.json";
+const DEFAULT_PROJECT_CWDS_FILE = `${process.env.CHCP_MC_ETC_DIR || "/etc/mission-control"}/project-cwds.json`;
 const DEFAULT_WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 const DEFAULT_MC_ROOT = "/opt/mission-control/mission-control";
-const DEFAULT_CHCP_KIT_ROOT = "/opt/chcp-team-agent-kit";
+const DEFAULT_CHCP_KIT_ROOT = (process.env.CHCP_TEAM_KIT_ROOT || "/opt/chcp-team-agent-kit");
 const COMPLIANCE_PROJECT_ID = "proj_s4ut0lIHhOdY";
 
 export interface ResolveProjectCwdOptions {
