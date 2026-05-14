@@ -459,8 +459,29 @@ describe("autonomy policy", () => {
     vi.restoreAllMocks();
     vi.doUnmock("@/lib/data");
     vi.doUnmock("@/lib/owner-guard");
+    vi.doUnmock("@/lib/autonomy-policy");
     vi.doUnmock("child_process");
   });
+
+  function mockExplorationAutonomyPolicy() {
+    vi.doMock("@/lib/autonomy-policy", async () => {
+      const actual = await vi.importActual<typeof import("../src/lib/autonomy-policy")>("@/lib/autonomy-policy");
+      const explorationPolicy = {
+        mode: "EXPLORATION" as const,
+        allowsDaemonDispatch: false,
+        source: "/tmp/mission-control-test/autonomy-mode.conf",
+        rawMode: "EXPLORATION",
+      };
+
+      return {
+        ...actual,
+        readAutonomyPolicy: vi.fn(() => explorationPolicy),
+        getDaemonAutonomyViolation: vi.fn((config: Parameters<typeof actual.getDaemonAutonomyViolation>[0]) => {
+          return actual.getDaemonAutonomyViolation(config, explorationPolicy);
+        }),
+      };
+    });
+  }
 
   it("disallows daemon polling and schedules in EXPLORATION mode", async () => {
     const { getDaemonAutonomyViolation } = await import("../src/lib/autonomy-policy");
@@ -517,6 +538,7 @@ describe("autonomy policy", () => {
     vi.doMock("@/lib/owner-guard", () => ({
       requireOwner: vi.fn(async () => null),
     }));
+    mockExplorationAutonomyPolicy();
 
     const { PUT } = await import("../src/app/api/daemon/route");
     const response = await PUT(new Request("http://mission-control.local/api/daemon", {
@@ -543,6 +565,7 @@ describe("autonomy policy", () => {
     vi.doMock("@/lib/owner-guard", () => ({
       requireOwner: vi.fn(async () => null),
     }));
+    mockExplorationAutonomyPolicy();
 
     const { POST } = await import("../src/app/api/daemon/route");
     const response = await POST(new Request("http://mission-control.local/api/daemon", {
@@ -555,5 +578,32 @@ describe("autonomy policy", () => {
     expect(body.error).toContain("EXPLORATION");
     expect(body.reasons).toContain("polling.enabled");
     expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it("records scheduled command child PIDs as soon as they spawn", async () => {
+    const { Dispatcher } = await import("../scripts/daemon/dispatcher");
+    const updateSessionPid = vi.fn();
+    const endSession = vi.fn();
+    const health = {
+      isCommandRunning: vi.fn(() => false),
+      activeCount: vi.fn(() => 0),
+      startSession: vi.fn(() => "session_test"),
+      updateSessionPid,
+      endSession,
+    };
+    const runner = {
+      spawnAgent: vi.fn(async (opts: { onSpawned?: (pid: number) => void }) => {
+        opts.onSpawned?.(4242);
+        expect(updateSessionPid).toHaveBeenCalledWith("session_test", 4242);
+        return { pid: 4242, exitCode: 0, stdout: "{}", stderr: "", timedOut: false };
+      }),
+    };
+    const dispatcher = new Dispatcher(disabledDaemonConfig as never, runner as never, health as never);
+
+    await dispatcher.runScheduledCommand("daily-plan");
+
+    expect(health.startSession).toHaveBeenCalledWith("system", null, "daily-plan", 0);
+    expect(updateSessionPid).toHaveBeenCalledWith("session_test", 4242);
+    expect(endSession).toHaveBeenCalledWith("session_test", 0, null, false, null, null, null);
   });
 });

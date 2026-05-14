@@ -80,6 +80,23 @@ interface DaemonData {
 
 const POLL_INTERVAL = 5000; // 5 seconds
 
+async function responseError(res: Response, fallback: string): Promise<Error> {
+  try {
+    const data = await res.json();
+    const message = typeof data.error === "string" ? data.error : fallback;
+    const details = typeof data.details === "string" ? data.details : "";
+    const reasons = Array.isArray(data.reasons) && data.reasons.length > 0
+      ? ` Blocked by: ${data.reasons.join(", ")}.`
+      : "";
+    const policySource = typeof data.policySource === "string"
+      ? ` Policy: ${data.policySource}.`
+      : "";
+    return new Error(`${message}${details ? ` ${details}` : ""}${reasons}${policySource}`);
+  } catch {
+    return new Error(fallback);
+  }
+}
+
 export function useDaemon(): DaemonData {
   const [status, setStatus] = useState<DaemonStatus>({
     status: "stopped",
@@ -135,8 +152,7 @@ export function useDaemon(): DaemonData {
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to start daemon");
+        throw await responseError(res, "Failed to start daemon");
       }
       // Refetch after a short delay to pick up the new status
       setTimeout(refetch, 2000);
@@ -156,8 +172,7 @@ export function useDaemon(): DaemonData {
         body: JSON.stringify(payload),
       });
       if (!res.ok) {
-        const data = await res.json();
-        throw new Error(data.error || "Failed to stop daemon");
+        throw await responseError(res, "Failed to stop daemon");
       }
       setTimeout(refetch, 2000);
     } catch (err) {
@@ -173,7 +188,7 @@ export function useDaemon(): DaemonData {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(updates),
       });
-      if (!res.ok) throw new Error("Failed to update config");
+      if (!res.ok) throw await responseError(res, "Failed to update config");
       await refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to update config");

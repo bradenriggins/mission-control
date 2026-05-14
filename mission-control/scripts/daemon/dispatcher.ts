@@ -240,15 +240,15 @@ export class Dispatcher {
         skipPermissions: this.config.execution.skipPermissions,
         allowedTools: this.config.execution.allowedTools,
         cwd: "", // Uses runner default (workspace root)
+        onSpawned: (pid) => {
+          if (pid > 0) {
+            this.health.updateSessionPid(sessionId, pid);
+          }
+        },
       });
 
       // Handle completion asynchronously
       spawnPromise.then(result => {
-        // Update session PID if we got one
-        if (result.pid > 0) {
-          this.health.updateSessionPid(sessionId, result.pid);
-        }
-
         // Parse cost/usage from Claude Code output
         const meta = parseClaudeOutput(result.stdout);
 
@@ -602,6 +602,11 @@ export class Dispatcher {
         skipPermissions: this.config.execution.skipPermissions,
         allowedTools: this.config.execution.allowedTools,
         cwd: "",
+        onSpawned: (pid) => {
+          if (pid > 0) {
+            this.health.updateSessionPid(sessionId, pid);
+          }
+        },
       });
 
       // Parse cost/usage from Claude Code output

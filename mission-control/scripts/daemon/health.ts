@@ -73,6 +73,7 @@ export class HealthMonitor {
     if (session) {
       session.pid = pid;
       logger.debug("health", `Session ${sessionId} PID updated to ${pid}`);
+      this.flush();
     }
   }
 
@@ -127,10 +128,14 @@ export class HealthMonitor {
       this.stats.totalCacheCreationTokens += usage.cacheCreationInputTokens || 0;
     }
 
+    const wasDaemonShutdown = error === "Daemon shutdown" || exitCode === 143;
+
     if (status === "completed") {
       this.stats.tasksCompleted++;
       const costStr = costUsd != null ? ` · $${costUsd.toFixed(4)}` : "";
       logger.info("health", `Session completed: ${sessionId} (${durationMinutes}min${costStr})`);
+    } else if (wasDaemonShutdown) {
+      logger.warn("health", `Session stopped by daemon shutdown: ${sessionId}`);
     } else {
       this.stats.tasksFailed++;
       logger.error("health", `Session ${status}: ${sessionId} (exit=${exitCode}, error=${error?.slice(0, 100) || "none"})`);
@@ -169,7 +174,12 @@ export class HealthMonitor {
 
   getRetryCount(taskId: string): number {
     // Count how many times this task has been attempted in recent history
-    return this.history.filter(h => h.taskId === taskId && h.status !== "completed").length;
+    return this.history.filter(h =>
+      h.taskId === taskId &&
+      h.status !== "completed" &&
+      h.error !== "Daemon shutdown" &&
+      h.exitCode !== 143
+    ).length;
   }
 
   // ─── Status Updates ────────────────────────────────────────────────────────
@@ -226,6 +236,11 @@ export class HealthMonitor {
       }
       if (data.history) {
         this.history = data.history.slice(0, MAX_HISTORY);
+        this.stats.tasksFailed = this.history.filter(h =>
+          h.status !== "completed" &&
+          h.error !== "Daemon shutdown" &&
+          h.exitCode !== 143
+        ).length;
       }
     } catch {
       // Fresh start if status file is corrupted
