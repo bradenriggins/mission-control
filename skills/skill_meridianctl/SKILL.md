@@ -1,12 +1,6 @@
----
-name: skill_meridianctl
-description: >
-  Deploy manifests, drain semantics, health surface. Known regression: meridianctl deploy --drain has shell bugs that bypass enforcement.
----
-
 # meridianctl Deploy + Health
 
-**Canonical ref:** `/opt/chcp-team-agent-kit/docs/planning/reference/ops/DEPLOY-MANIFEST-AND-HEALTH.md`
+**Canonical ref:** `/home/deploy/staging/chcp-team-agent-kit/docs/planning/reference/ops/DEPLOY-MANIFEST-AND-HEALTH.md`
 
 ## Deploy manifest (Plan 15 work)
 `meridianctl deploy --plan --json` now emits:

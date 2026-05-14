@@ -1,9 +1,3 @@
----
-name: skill_maintenance_doctrine
-description: >
-  Continuous monitoring of in-flight courses. Link rot, drift, term rollover, instructor-edit reconciliation. The 'built once is built forever' fallacy.
----
-
 # Course Maintenance Doctrine
 
 A course is never finished. It needs continuous monitoring after launch.

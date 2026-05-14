@@ -1,11 +1,3 @@
-# Accreditation Landscape (CHCP)
-
----
-name: skill_accreditation_landscape
-description: >
-  The external bodies whose standards govern CHCP courses. Watch cadence. Standard-change response protocol. PLACEHOLDER — specifics need Braden input.
----
-
 # Accreditation Landscape — CHCP
 
 **STATUS: SKELETON.** This skill captures the *structure* of accreditation tracking. The *specifics* (which accreditors, which programs they govern, which standards apply) need Braden input — see the pending decision `accreditors-in-scope`.

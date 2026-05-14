@@ -1,11 +1,3 @@
-# Verify-After-Write Doctrine
-
----
-name: skill_verify_after_write
-description: >
-  Every write path must have a readback assertion. If you can't read it back, you didn't write it.
----
-
 # Verify-After-Write
 
 **Hard rule:** Every mutation must include a readback assertion that proves the write succeeded.

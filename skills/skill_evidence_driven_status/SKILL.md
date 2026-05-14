@@ -1,11 +1,3 @@
-# Evidence-Driven Status (No Vibe Audits)
-
----
-name: skill_evidence_driven_status
-description: >
-  Plan status updates require evidence: passing/failing test runs, file:line citations, audit ledger entries. Never claim 'done' from feel.
----
-
 # Evidence-Driven Status
 
 **Hard rule:** When updating plan/milestone/task status, ground every claim in concrete evidence.

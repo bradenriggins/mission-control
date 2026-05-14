@@ -1,11 +1,3 @@
-# No --max-turns on Meridian Spawns
-
----
-name: skill_no_max_turns
-description: >
-  Never cap Claude Code turn count in the CHCP Team Agent Kit. Cap concurrency, never turns.
----
-
 # No --max-turns on Meridian / Mission Control Spawns
 
 **Hard rule:** Do NOT pass `--max-turns` to any `claude -p` invocation in the kit, in MC's autopilot daemon, or in any sidecar.

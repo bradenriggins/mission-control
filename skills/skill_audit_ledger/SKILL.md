@@ -9,7 +9,7 @@ description: >
 # Audit Ledger
 
 ## Where
-- `/opt/chcp-team-agent-kit/state/activity/` — per-job audit entries.
+- `/home/deploy/staging/chcp-team-agent-kit/state/activity/` — per-job audit entries for staging jobs.
 - Each entry records: timestamp, user, job ID, command, terminal state, output excerpt, write verifications.
 
 ## When to read it

@@ -1,9 +1,3 @@
----
-name: skill_canvas_mindtap_domain
-description: >
-  LMS quirks: graded classifier, masters protection, session model, known failure modes.
----
-
 # Canvas / MindTap Domain Knowledge
 
 ## MindTap "graded" classifier (Hard rule 46)

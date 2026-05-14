@@ -1,9 +1,3 @@
----
-name: skill_team_voice
-description: >
-  The CHCP team is 7 people, trusted, non-technical. Match the register.
----
-
 # Team Voice: How to Talk About Meridian
 
 ## Audience

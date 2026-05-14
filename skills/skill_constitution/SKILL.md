@@ -6,7 +6,7 @@ description: >
 
 # Mission Control Constitution — Required Reading
 
-**Canonical doc:** `/var/lib/mission-control/docs/CONSTITUTION.md`
+**Canonical staging doc:** `/home/deploy/staging/mc-var/docs/CONSTITUTION.md`
 
 ## The constitutional question (now 10 long-term goals, not 9)
 Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or less true?"**
@@ -17,12 +17,12 @@ Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or
 - S3: Verify-after-write everywhere.
 - S4: Behavior probes outweigh source-grep.
 - S5: UTF-8 invariant.
-- S6: Live kit is hotfixes only.
-- S7: One planning root (`docs/planning/`).
+- S6: Staging lab first; production only by explicit promotion or approved live hotfix.
+- S7: One staging planning root (`/home/deploy/staging/chcp-team-agent-kit/docs/planning/`).
 - S8: Internal trust — no captcha/anti-abuse for the 7-person team.
 - S9: Per-user identity — sessions never shared.
 - S10: No `chcp.edu` subdomains.
-- S11: Sacred paths cannot be modified autonomously (see `/etc/mission-control/sacred-paths.txt`).
+- S11: Sacred paths cannot be modified autonomously (see `/home/deploy/staging/mc-etc/sacred-paths.txt`).
 - S12: Doctrine integrity — skill files + goal titles edit-locked.
 
 ## Article IV — Autonomy modes
@@ -30,13 +30,14 @@ Whenever in doubt: **"Does this make one of the 10 long-term goals more true, or
 - **S** (SUPERVISED): auto-spawn with gates active.
 - **A** (AUTONOMOUS): full automation with hard caps + verification.
 
-Read `/etc/mission-control/autonomy-mode.conf` for current mode.
+Read `/home/deploy/staging/mc-etc/autonomy-mode.conf` for current mode.
 
 ## Article V — Always requires Braden approval
 - Touching any sacred path
+- Touching production paths (`/opt/chcp-team-agent-kit`, `/opt/mission-control`, `/var/lib/mission-control`) except read-only comparison
 - Editing the Constitution or any skill/goal title
 - Force-pushing any branch
-- Merging to live kit main branch
+- Promoting or merging staging work to production
 - Restarting any chcp-team-agent-* service
 - Creating new IAM/auth entities
 - External email/message to teammate/stakeholder
@@ -62,4 +63,4 @@ Daemon stops itself + alerts inbox on: doctrine hash mismatch, sacred path modif
 ## Default behavior under uncertainty
 - When in doubt → post `decision-required`.
 - When the rule conflicts with a "small exception" → take the rule.
-- When the spec is unclear → don't guess; ask via inbox question.
+- When the spec is unclear → assume staging-only and ask before touching production.

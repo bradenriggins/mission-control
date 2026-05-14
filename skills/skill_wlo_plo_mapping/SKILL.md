@@ -1,11 +1,3 @@
-# WLO ↔ PLO ↔ Accreditation Mapping
-
----
-name: skill_wlo_plo_mapping
-description: >
-  Learning-outcome cascade from accreditation → program → course → week. The gradable=true classifier rule plus the crosswalk doctrine.
----
-
 # Learning-Outcome Mapping
 
 The cascade is:

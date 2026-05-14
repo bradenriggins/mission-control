@@ -1,11 +1,3 @@
-# mc CLI — Tools You Can Use From Bash
-
----
-name: skill_mc_cli
-description: >
-  Spawned agents have Bash. Use `mc <cmd>` to read state, capture brain dumps, post reports, see pending decisions, check health.
----
-
 # mc CLI — Tools Available From Your Bash Tool
 
 Every agent spawned by MC has the Bash tool available. The `mc` CLI is at `/usr/local/bin/mc`. Use it.

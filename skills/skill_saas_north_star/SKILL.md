@@ -1,14 +1,6 @@
-# SaaS North Star + C1-C9
-
----
-name: skill_saas_north_star
-description: >
-  The product sentence + 9 hard success criteria. Every architectural decision tested against this.
----
-
 # SaaS North Star
 
-**Canonical ref:** `/opt/chcp-team-agent-kit/docs/planning/active/saas/01-meridian-saas-transition.md`
+**Canonical ref:** `/home/deploy/staging/chcp-team-agent-kit/docs/planning/active/saas/01-meridian-saas-transition.md`
 
 ## The product sentence (single test for every decision)
 > Any institutional team (course-design office, faculty group, instructional-design firm, single program at a school) can visit meridian.<external-brand>.com, click Sign up, pay a monthly subscription, complete a self-serve onboarding wizard in under 20 minutes, and be working in their own running Meridian — connected to their own Canvas instance and their own MindTap accounts — without anyone at our company touching their tenant.

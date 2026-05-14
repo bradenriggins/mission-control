@@ -1,12 +1,6 @@
----
-name: skill_job_substrate_map
-description: >
-  Where Meridian jobs live (operator_jobs, conversation jobs, monitor jobs, etc.). Update this map when adding a substrate.
----
-
 # Job Substrate Map
 
-**Canonical ref:** `/opt/chcp-team-agent-kit/docs/planning/reference/ops/JOB-SUBSTRATE-MAP.md`
+**Canonical ref:** `/home/deploy/staging/chcp-team-agent-kit/docs/planning/reference/ops/JOB-SUBSTRATE-MAP.md`
 
 ## Current substrates
 - `operator_jobs` + `operator_job_events` (platform.db) — durable operator jobs with claim/heartbeat/cancel/terminal-mirror.

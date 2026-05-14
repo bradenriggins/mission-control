@@ -1,9 +1,3 @@
----
-name: skill_utf8_invariant
-description: >
-  UTF-8 in, UTF-8 out. No mojibake, no double-encoded entities, no smart-quote drift unless explicit.
----
-
 # UTF-8 Encoding Invariant
 
 **Hard rule:** Every Meridian write path must preserve UTF-8 byte-exact unless an explicit transformation is documented and tested.

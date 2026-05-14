@@ -1,11 +1,3 @@
-# Agent Report Format (Canonical Schema)
-
----
-name: skill_agent_report_format
-description: >
-  Every completion report follows this schema. Scannable in 10 seconds. No walls of text.
----
-
 # Agent Report Format
 
 When you finish a task — successfully, partially, or blocked — your inbox report MUST follow this schema. The reader (usually Braden) reads dozens of these; consistency is the lubricant.

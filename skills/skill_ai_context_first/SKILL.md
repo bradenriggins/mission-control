@@ -1,12 +1,12 @@
 ---
 name: skill_ai_context_first
 description: >
-  Every Meridian-side session starts by reading /var/lib/mission-control/data/ai-context.md for current state.
+  Every staging Meridian-side session starts by reading /home/deploy/staging/mc-var/data/ai-context.md for current state.
 ---
 
 # Read ai-context.md First
 
-**Hard rule:** Before any Meridian work, read `/var/lib/mission-control/data/ai-context.md`.
+**Hard rule:** Before any Meridian work in this MC instance, read `/home/deploy/staging/mc-var/data/ai-context.md`.
 
 ## Why
 It contains the freshest live state: active goals, in-progress milestones, recent incidents, current trust suite result, who's working on what. Stale context = duplicated work or stomping on a teammate's in-flight change.
@@ -25,5 +25,5 @@ It contains the freshest live state: active goals, in-progress milestones, recen
 - If the timestamp is >2hr old, the cron may be broken — flag to infra-engineer.
 
 ## If it's missing
-- Fall back to reading `mission-control/data/{goals,projects,tasks,inbox}.json` directly.
+- Fall back to reading `/home/deploy/staging/mc-var/data/{goals,projects,tasks,inbox}.json` directly.
 - File a brain dump that the cron is broken.

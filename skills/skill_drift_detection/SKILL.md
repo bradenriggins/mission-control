@@ -1,11 +1,3 @@
-# Drift Detection — Stay on Roadmap
-
----
-name: skill_drift_detection
-description: >
-  Daily check that work ladders to the 9 long-term goals. Surface off-roadmap activity to inbox. Constitution Article VIII.
----
-
 # Drift Detection
 
 **Script:** `/usr/local/bin/mc-drift-report.sh` (daily cron when in Mode S+).

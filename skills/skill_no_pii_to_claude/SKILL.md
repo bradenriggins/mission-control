@@ -1,11 +1,3 @@
-# No Student PII to Claude (Stop-Ship Doctrine)
-
----
-name: skill_no_pii_to_claude
-description: >
-  Absolute rule: no student PII or student-identifying education-record content may reach Claude. Redact-and-retry is NOT acceptable. Fail-closed before spawn.
----
-
 # No Student PII to Claude — Stop-Ship Doctrine
 
 **Status:** Stop-ship rule. Do NOT enable real student-connected Claude workflows in demo, pilot, or production until docs/planning/active/compliance/03-ferpa-no-pii-to-claude-gap-closure.md is closed and the relevant tests pass.

@@ -1,9 +1,3 @@
----
-name: skill_runtime_routing
-description: >
-  When to use Claude / Codex / tandem / dual-review runtime per task. Resolution order + per-agent defaults + override examples.
----
-
 # Skill: Runtime Routing — when to use Claude vs Codex vs tandem vs dual-review
 
 Mission Control supports four runtime backends per task:

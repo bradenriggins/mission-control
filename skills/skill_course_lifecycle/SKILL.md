@@ -1,11 +1,3 @@
-# Course Lifecycle: Plan → Build → QA → Maintain
-
----
-name: skill_course_lifecycle
-description: >
-  Meridian's full operational frame. Build is the middle slice. The real product touches every stage.
----
-
 # Course Lifecycle
 
 Meridian operates across five lifecycle phases. Most current work is in BUILD; the realized Meridian covers all five.

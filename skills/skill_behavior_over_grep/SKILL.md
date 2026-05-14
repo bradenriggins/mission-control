@@ -1,9 +1,3 @@
----
-name: skill_behavior_over_grep
-description: >
-  Tests that assert on source content are second-class evidence. Real behavior probes are first-class.
----
-
 # Behavior Over Source-Grep
 
 **Hard rule:** A passing test that asserts on source content does NOT prove correct behavior. Only behavior probes do.
