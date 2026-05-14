@@ -7,6 +7,10 @@ import { syncSkillFile, syncAgentCommand } from "@/lib/sync-commands";
 
 export const dynamic = "force-dynamic";
 
+function list(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
@@ -20,7 +24,7 @@ export async function GET(request: Request) {
     skills = skills.filter((s) => s.id === id);
   }
   if (agentId) {
-    skills = skills.filter((s) => s.agentIds.includes(agentId));
+    skills = skills.filter((s) => list(s.agentIds).includes(agentId));
   }
 
   // Pagination
@@ -77,8 +81,9 @@ export async function POST(request: Request) {
     await syncSkillFile(newSkill);
     // Re-sync command files for agents linked to this skill
     const agentsData = await getAgents();
+    const newSkillAgentIds = list(newSkill.agentIds);
     for (const agent of agentsData.agents) {
-      if (agent.status === "active" && newSkill.agentIds.includes(agent.id)) {
+      if (agent.status === "active" && newSkillAgentIds.includes(agent.id)) {
         await syncAgentCommand(agent);
       }
     }
@@ -100,7 +105,7 @@ export async function PUT(request: Request) {
       return null;
     }
 
-    const previousAgentIds = data.skills[idx].agentIds;
+    const previousAgentIds = list(data.skills[idx].agentIds);
     data.skills[idx] = {
       ...data.skills[idx],
       ...body,
@@ -119,7 +124,7 @@ export async function PUT(request: Request) {
   try {
     await syncSkillFile(updatedSkill);
     // Re-sync agents that were linked before OR after the update
-    const affectedAgentIds = new Set([...previousAgentIds, ...updatedSkill.agentIds]);
+    const affectedAgentIds = new Set([...previousAgentIds, ...list(updatedSkill.agentIds)]);
     const agentsData = await getAgents();
     for (const agent of agentsData.agents) {
       if (agent.status === "active" && affectedAgentIds.has(agent.id)) {
@@ -152,7 +157,7 @@ export async function DELETE(request: Request) {
       const agentsData = await getAgents();
       for (const agent of agentsData.agents) {
         const wasLinked =
-          agent.skillIds.includes(id) || deletedSkill.agentIds.includes(agent.id);
+          list(agent.skillIds).includes(id) || list(deletedSkill.agentIds).includes(agent.id);
         if (agent.status === "active" && wasLinked) {
           await syncAgentCommand(agent);
         }

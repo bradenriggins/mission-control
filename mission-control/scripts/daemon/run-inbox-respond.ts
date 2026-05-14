@@ -61,9 +61,10 @@ interface AgentDef {
 
 interface SkillDef {
   id: string;
-  name: string;
+  name?: string;
+  title?: string;
   content: string;
-  agentIds: string[];
+  agentIds?: string[];
 }
 
 interface TaskDef {
@@ -85,9 +86,13 @@ function readJSON<T>(filename: string): T | null {
   }
 }
 
+function list<T = unknown>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 function getAgent(agentId: string): AgentDef | null {
   const data = readJSON<{ agents: AgentDef[] }>("agents.json");
-  return data?.agents.find((a) => a.id === agentId) ?? null;
+  return list<AgentDef>(data?.agents).find((a) => a.id === agentId) ?? null;
 }
 
 function getLinkedSkills(agent: AgentDef): SkillDef[] {
@@ -96,10 +101,12 @@ function getLinkedSkills(agent: AgentDef): SkillDef[] {
 
   const result: SkillDef[] = [];
   const seen = new Set<string>();
+  const agentSkillIds = list<string>(agent.skillIds);
 
-  for (const skill of data.skills) {
-    const linkedByAgent = agent.skillIds.includes(skill.id);
-    const linkedBySkill = skill.agentIds.includes(agent.id);
+  for (const skill of list<SkillDef>(data.skills)) {
+    const skillAgentIds = list<string>(skill.agentIds);
+    const linkedByAgent = agentSkillIds.includes(skill.id);
+    const linkedBySkill = skillAgentIds.includes(agent.id);
     if ((linkedByAgent || linkedBySkill) && !seen.has(skill.id)) {
       seen.add(skill.id);
       result.push(skill);
@@ -111,7 +118,7 @@ function getLinkedSkills(agent: AgentDef): SkillDef[] {
 
 function getMessage(messageId: string): InboxMessage | null {
   const data = readJSON<{ messages: InboxMessage[] }>("inbox.json");
-  return data?.messages.find((m) => m.id === messageId) ?? null;
+  return list<InboxMessage>(data?.messages).find((m) => m.id === messageId) ?? null;
 }
 
 /** Get the conversation thread for a message (by subject thread + taskId). */
@@ -123,7 +130,7 @@ function getConversationThread(message: InboxMessage): InboxMessage[] {
   const normalize = (s: string) => s.replace(/^(Re:\s*)+/i, "").trim().toLowerCase();
   const baseSubject = normalize(message.subject);
 
-  const thread = data.messages.filter((m) => {
+  const thread = list<InboxMessage>(data.messages).filter((m) => {
     // Don't include the current message itself
     if (m.id === message.id) return false;
     // Match by subject thread
@@ -144,6 +151,7 @@ function getConversationThread(message: InboxMessage): InboxMessage[] {
 function buildRespondPrompt(agent: AgentDef, message: InboxMessage, continuationIndex: number): string {
   const skills = getLinkedSkills(agent);
   const lines: string[] = [];
+  const capabilities = list<string>(agent.capabilities);
 
   // Continuation header (sessions > 0)
   if (continuationIndex > 0) {
@@ -167,9 +175,9 @@ function buildRespondPrompt(agent: AgentDef, message: InboxMessage, continuation
     lines.push("");
   }
 
-  if (agent.capabilities.length > 0) {
+  if (capabilities.length > 0) {
     lines.push("## Your Capabilities");
-    for (const cap of agent.capabilities) {
+    for (const cap of capabilities) {
       lines.push(`- ${cap}`);
     }
     lines.push("");
@@ -178,7 +186,7 @@ function buildRespondPrompt(agent: AgentDef, message: InboxMessage, continuation
   if (skills.length > 0) {
     lines.push("## Your Skills");
     for (const skill of skills) {
-      lines.push(`### ${skill.name}`);
+      lines.push(`### ${skill.name ?? skill.title ?? skill.id}`);
       lines.push(skill.content);
       lines.push("");
     }
@@ -217,7 +225,7 @@ function buildRespondPrompt(agent: AgentDef, message: InboxMessage, continuation
   // Task context if linked
   if (message.taskId) {
     const tasksData = readJSON<{ tasks: TaskDef[] }>("tasks.json");
-    const task = tasksData?.tasks.find((t) => t.id === message.taskId);
+    const task = list<TaskDef>(tasksData?.tasks).find((t) => t.id === message.taskId);
     if (task) {
       lines.push("**Linked Task:**");
       lines.push(`- Title: ${task.title}`);

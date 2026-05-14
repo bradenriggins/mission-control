@@ -45,6 +45,10 @@ function writeJsonAtomic(filepath: string, data: unknown): void {
   writeJsonAtomicLocked(filepath, data);
 }
 
+function list<T = unknown>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 
 // ─── Per-project working directory ────────────────────────────────────────
 // Reads /etc/mission-control/project-cwds.json (JSON map of projectId → absolute path)
@@ -55,7 +59,7 @@ function loadAgentPreferredRuntime(agentId: string | null | undefined): string |
   try {
     const raw = readFileSync(path.resolve(__dirname, "../../data/agents.json"), "utf-8");
     const ad = JSON.parse(raw) as { agents: Array<{ id: string; preferredRuntime?: string }> };
-    const ag = ad.agents.find((a) => a.id === agentId);
+    const ag = list<{ id: string; preferredRuntime?: string }>(ad.agents).find((a) => a.id === agentId);
     return ag?.preferredRuntime ?? null;
   } catch { return null; }
 }
@@ -95,7 +99,8 @@ function readActiveRuns(): ActiveRunsData {
   try {
     if (!existsSync(ACTIVE_RUNS_FILE)) return { runs: [] };
     const raw = readFileSync(ACTIVE_RUNS_FILE, "utf-8");
-    return JSON.parse(raw) as ActiveRunsData;
+    const data = JSON.parse(raw) as ActiveRunsData;
+    return { runs: list<ActiveRunEntry>(data.runs) };
   } catch {
     return { runs: [] };
   }
@@ -126,7 +131,8 @@ function pruneOldRuns(data: ActiveRunsData): ActiveRunsData {
 function readProjectRuns(): ProjectRunsFile {
   try {
     if (!existsSync(MISSIONS_FILE)) return { missions: [] };
-    return JSON.parse(readFileSync(MISSIONS_FILE, "utf-8")) as ProjectRunsFile;
+    const data = JSON.parse(readFileSync(MISSIONS_FILE, "utf-8")) as ProjectRunsFile;
+    return { ...data, missions: list<ProjectRun>(data.missions) };
   } catch {
     return { missions: [] };
   }
@@ -267,9 +273,25 @@ function handleTaskCompletion(taskId: string, agentId: string, stdout: string): 
  * Log a task_failed event to activity-log.json.
  * Called when all continuation attempts are exhausted and the task still failed.
  */
-function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, continuationIndex: number): void {
+interface TaskFailureOptions {
+  from?: string;
+  to?: string;
+  subjectPrefix?: string;
+  body?: string;
+}
+
+function handleTaskFailure(
+  taskId: string,
+  agentId: string,
+  errorMsg: string,
+  continuationIndex: number,
+  options: TaskFailureOptions = {}
+): void {
   withDataWriteLock(ACTIVITY_LOG_FILE, () => {
     const now = new Date().toISOString();
+    const from = options.from ?? agentId;
+    const to = options.to ?? "me";
+    const subjectPrefix = options.subjectPrefix ?? "Failed";
 
     // 1. Log activity event
     try {
@@ -283,14 +305,14 @@ function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, co
       try {
         const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
         const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-        const task = tasksData.tasks.find((t) => t.id === taskId);
+        const task = list<Record<string, unknown>>(tasksData.tasks).find((t) => t.id === taskId);
         if (task && typeof task.title === "string") taskTitle = task.title;
       } catch { /* use taskId */ }
 
       logData.events.push({
         id: `evt_${Date.now()}`,
         type: "task_failed",
-        actor: agentId,
+        actor: from,
         taskId,
         summary: `Task failed: ${taskTitle}`,
         details: `Agent "${agentId}" failed after ${continuationIndex + 1} session(s). Error: ${errorMsg.slice(0, 300)}`,
@@ -314,18 +336,18 @@ function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, co
       try {
         const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
         const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
-        const task = tasksData.tasks.find((t) => t.id === taskId);
+        const task = list<Record<string, unknown>>(tasksData.tasks).find((t) => t.id === taskId);
         if (task && typeof task.title === "string") taskTitle = task.title;
       } catch { /* use taskId */ }
 
       inboxData.messages.push({
         id: `msg_${Date.now()}`,
-        from: agentId,
-        to: "me",
+        from,
+        to,
         type: "report",
         taskId,
-        subject: `Failed: ${taskTitle}`,
-        body: `Task execution failed after ${continuationIndex + 1} session(s).\n\nError: ${errorMsg.slice(0, 500)}`,
+        subject: `${subjectPrefix}: ${taskTitle}`,
+        body: options.body ?? `Task execution failed after ${continuationIndex + 1} session(s).\n\nError: ${errorMsg.slice(0, 500)}`,
         status: "unread",
         createdAt: now,
         readAt: null,
@@ -335,6 +357,31 @@ function handleTaskFailure(taskId: string, agentId: string, errorMsg: string, co
       logger.info("run-task", `Posted failure report for task ${taskId}`);
     } catch (err) {
       logger.error("run-task", `Failed to post failure inbox message for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  });
+}
+
+function resetTaskAfterLaunchFailure(taskId: string, errorMsg: string): void {
+  withDataWriteLock(TASKS_FILE, () => {
+    try {
+      const tasksRaw = readFileSync(TASKS_FILE, "utf-8");
+      const tasksData = JSON.parse(tasksRaw) as { tasks: Array<Record<string, unknown>> };
+      const task = list<Record<string, unknown>>(tasksData.tasks).find((t) => t.id === taskId);
+      if (!task) return;
+
+      if (task.kanban === "in-progress") {
+        task.kanban = "not-started";
+      }
+
+      const now = new Date().toISOString();
+      const existingNotes = typeof task.notes === "string" ? task.notes : "";
+      const note = `[${now}] Mission Control launch repair: reset from pre-spawn failure. Error: ${errorMsg.slice(0, 300)}`;
+      task.notes = existingNotes ? `${existingNotes}\n\n${note}` : note;
+      task.updatedAt = now;
+      writeJsonAtomic(TASKS_FILE, tasksData);
+      logger.info("run-task", `Reset task ${taskId} after launch failure`);
+    } catch (err) {
+      logger.error("run-task", `Failed to reset task ${taskId} after launch failure: ${err instanceof Error ? err.message : String(err)}`);
     }
   });
 }
@@ -868,7 +915,7 @@ async function main() {
     try {
       const agentsRaw = readFileSync(path.resolve(__dirname, "../../data/agents.json"), "utf-8");
       const ad = JSON.parse(agentsRaw) as { agents: Array<{ id: string; status?: string; preferredRuntime?: string }> };
-      const ag = ad.agents.find((a) => a.id === task.assignedTo);
+      const ag = list<{ id: string; status?: string; preferredRuntime?: string }>(ad.agents).find((a) => a.id === task.assignedTo);
       if (ag && ag.status !== "active") {
         logger.error("run-task", `Task ${taskId} assigned to inactive agent ${task.assignedTo} (status: ${ag.status}); refusing spawn`);
         process.exit(1);
@@ -925,7 +972,12 @@ async function main() {
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     logger.error("run-task", `Pre-spawn gate failed for ${taskId}: ${message}`);
-    handleTaskFailure(taskId, task.assignedTo, message, continuationIndex);
+    handleTaskFailure(taskId, task.assignedTo, message, continuationIndex, {
+      from: "system",
+      to: "monitor-engineer",
+      subjectPrefix: "Pre-spawn gate repair needed",
+      body: `Mission Control blocked this task before an agent started. This is routed to Monitor for repair instead of asking the owner to debug launch infrastructure.\n\nTask: ${task.title ?? taskId}\nAssigned agent: ${task.assignedTo}\n\nError: ${message.slice(0, 500)}`,
+    });
     process.exit(1);
   }
 
@@ -995,6 +1047,7 @@ async function main() {
 
   // 9. Build prompt and spawn Claude Code
   const runner = new AgentRunner(WORKSPACE_ROOT);
+  let spawnedAgent = false;
   try {
     // Build immediately before runtime spawn; buildTaskPrompt preflights the dynamic privacy surface.
     let prompt = buildTaskPrompt(task.assignedTo, task, missionId ?? undefined);
@@ -1031,6 +1084,7 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
       runtime: effectiveRuntime,
       codexModel: taskCodexModel,
       onSpawned: (pid) => {
+        spawnedAgent = true;
         try {
           withDataWriteLock(ACTIVE_RUNS_FILE, () => {
             const runs = readActiveRuns();
@@ -1167,22 +1221,33 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
       }
     }
   } catch (err) {
+    const errorMsg = err instanceof Error ? err.message : String(err);
     // Update run as failed
     withDataWriteLock(ACTIVE_RUNS_FILE, () => {
       const runs = readActiveRuns();
       const run = runs.runs.find((r) => r.id === activeRunId);
       if (run) {
         run.status = "failed";
-        run.error = err instanceof Error ? err.message : String(err);
+        run.error = errorMsg;
         run.completedAt = new Date().toISOString();
         writeActiveRuns(pruneOldRuns(runs));
       }
     });
 
-    logger.error("run-task", `Run ${activeRunId} failed: ${err instanceof Error ? err.message : String(err)}`);
+    logger.error("run-task", `Run ${activeRunId} failed: ${errorMsg}`);
 
     // Log task_failed event
-    handleTaskFailure(taskId, task.assignedTo, err instanceof Error ? err.message : String(err), continuationIndex);
+    if (!spawnedAgent) {
+      resetTaskAfterLaunchFailure(taskId, errorMsg);
+      handleTaskFailure(taskId, task.assignedTo, errorMsg, continuationIndex, {
+        from: "system",
+        to: "monitor-engineer",
+        subjectPrefix: "Launch repair needed",
+        body: `Mission Control failed before ${task.assignedTo} actually started. The task has been reset to not-started so it can be retried after repair.\n\nTask: ${task.title ?? taskId}\nAssigned agent: ${task.assignedTo}\nRun: ${activeRunId}\n\nError: ${errorMsg.slice(0, 500)}`,
+      });
+    } else {
+      handleTaskFailure(taskId, task.assignedTo, errorMsg, continuationIndex);
+    }
 
     // Still try mission continuation on failure
     if (missionId) {
@@ -1192,7 +1257,7 @@ This is session ${continuationIndex + 1}. Previous session(s) ran out of time be
           summary: "(execution error)",
           agentId: task.assignedTo,
           taskTitle: task.title ?? taskId,
-          errorMsg: err instanceof Error ? err.message : String(err),
+          errorMsg,
         });
       } catch (contErr) {
         logger.error("run-task", `Mission continuation failed after error: ${contErr instanceof Error ? contErr.message : String(contErr)}`);

@@ -13,7 +13,9 @@ import { evaluateAutonomyDryRun } from "@/lib/autonomy-control";
 
 export const dynamic = "force-dynamic";
 
-const PROJECT_CWD_MAP = (process.env.CHCP_MC_ETC_DIR || "/etc/mission-control") + "/project-cwds.json";
+const IS_STAGING_WORKSPACE = process.cwd().startsWith("/home/deploy/staging/mission-control");
+const MC_ETC_DIR = process.env.CHCP_MC_ETC_DIR || (IS_STAGING_WORKSPACE ? "/home/deploy/staging/mc-etc" : "/etc/mission-control");
+const PROJECT_CWD_MAP = `${MC_ETC_DIR}/project-cwds.json`;
 
 function readProjectCwdMap(): Record<string, string> {
   try {

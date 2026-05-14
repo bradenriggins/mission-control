@@ -246,6 +246,10 @@ const ROLE_MATCHERS: Array<[AutonomyReadinessRole, RegExp]> = [
 
 const HIGH_RISK_MATCHER = /\b(autonomy|auto-dispatch|dispatch|polling|schedule|production|deploy|deployment|credential|payment|refund|legal|governance|approval policy|network|migration)\b/;
 
+function list(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
 export function deriveAutonomyReadinessScorecards(
   agents: AgentDefinition[],
   skills: SkillDefinition[] = []
@@ -286,7 +290,7 @@ function buildScorecard(agent: AgentDefinition, agentSkills: SkillDefinition[]):
     score: scope === "blocked" ? 0 : 20,
     maxScore: 100,
     skillIds: agentSkills.map((skill) => skill.id),
-    capabilityIds: [...agent.capabilities],
+    capabilityIds: list(agent.capabilities),
     requiredEvidence: dedupe([
       ...defaults.requiredEvidence,
       ...agentSkills.map((skill) => `Reviewed evidence for skill ${skill.name} mapped to this role's approved scope.`),
@@ -304,18 +308,18 @@ function classifyReadinessRole(agent: AgentDefinition, agentSkills: SkillDefinit
     agent.name,
     agent.description,
     agent.instructions,
-    ...agent.capabilities,
-    ...agent.skillIds,
-    ...agentSkills.flatMap((skill) => [skill.id, skill.name, skill.description, ...skill.tags]),
+    ...list(agent.capabilities),
+    ...list(agent.skillIds),
+    ...agentSkills.flatMap((skill) => [skill.id, skill.name, skill.description, ...list(skill.tags)]),
   ]);
 
   return ROLE_MATCHERS.find(([, matcher]) => matcher.test(text))?.[0] ?? "generic";
 }
 
 function findAgentSkills(agent: AgentDefinition, skills: SkillDefinition[]): SkillDefinition[] {
-  const agentSkillIds = new Set(agent.skillIds);
+  const agentSkillIds = new Set(list(agent.skillIds));
 
-  return skills.filter((skill) => agentSkillIds.has(skill.id) || skill.agentIds.includes(agent.id));
+  return skills.filter((skill) => agentSkillIds.has(skill.id) || list(skill.agentIds).includes(agent.id));
 }
 
 function shouldBlockAgent(
@@ -330,8 +334,8 @@ function shouldBlockAgent(
     agent.name,
     agent.description,
     agent.instructions,
-    ...agent.capabilities,
-    ...agentSkills.flatMap((skill) => [skill.id, skill.name, skill.description, ...skill.tags]),
+    ...list(agent.capabilities),
+    ...agentSkills.flatMap((skill) => [skill.id, skill.name, skill.description, ...list(skill.tags)]),
   ]);
 
   return HIGH_RISK_MATCHER.test(text);

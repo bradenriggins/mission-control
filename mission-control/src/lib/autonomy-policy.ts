@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "fs";
 
-export const AUTONOMY_MODE_FILE = (process.env.CHCP_MC_ETC_DIR || "/etc/mission-control") + "/autonomy-mode.conf";
+const IS_STAGING_WORKSPACE = process.cwd().startsWith("/home/deploy/staging/mission-control");
+export const AUTONOMY_ETC_DIR = process.env.CHCP_MC_ETC_DIR || (IS_STAGING_WORKSPACE ? "/home/deploy/staging/mc-etc" : "/etc/mission-control");
+export const AUTONOMY_MODE_FILE = `${AUTONOMY_ETC_DIR}/autonomy-mode.conf`;
 
 export type AutonomyMode = "EXPLORATION" | "SUPERVISED" | "AUTONOMOUS" | "UNKNOWN";
 

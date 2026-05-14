@@ -15,6 +15,7 @@ export function generateAgentCommandMarkdown(
   linkedSkills: SkillDefinition[]
 ): string {
   const lines: string[] = [];
+  const capabilities = Array.isArray(agent.capabilities) ? agent.capabilities : [];
 
   lines.push(`You are acting as a ${agent.name} — ${agent.description}.`);
   lines.push("");
@@ -25,9 +26,9 @@ export function generateAgentCommandMarkdown(
     lines.push("");
   }
 
-  if (agent.capabilities.length > 0) {
+  if (capabilities.length > 0) {
     lines.push("## Your Capabilities");
-    for (const cap of agent.capabilities) {
+    for (const cap of capabilities) {
       lines.push(`- ${cap}`);
     }
     lines.push("");
@@ -37,7 +38,7 @@ export function generateAgentCommandMarkdown(
     lines.push("## Your Skills");
     lines.push("");
     for (const skill of linkedSkills) {
-      lines.push(`### ${skill.name}`);
+      lines.push(`### ${skill.name ?? skill.id}`);
       lines.push(skill.content);
       lines.push("");
     }
@@ -66,10 +67,12 @@ export function resolveLinkedSkills(
 ): SkillDefinition[] {
   const seen = new Set<string>();
   const result: SkillDefinition[] = [];
+  const agentSkillIds = Array.isArray(agent.skillIds) ? agent.skillIds : [];
 
   for (const skill of allSkills) {
-    const linkedByAgent = agent.skillIds.includes(skill.id);
-    const linkedBySkill = skill.agentIds.includes(agent.id);
+    const skillAgentIds = Array.isArray(skill.agentIds) ? skill.agentIds : [];
+    const linkedByAgent = agentSkillIds.includes(skill.id);
+    const linkedBySkill = skillAgentIds.includes(agent.id);
     if ((linkedByAgent || linkedBySkill) && !seen.has(skill.id)) {
       seen.add(skill.id);
       result.push(skill);

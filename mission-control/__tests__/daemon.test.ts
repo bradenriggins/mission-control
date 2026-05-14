@@ -247,7 +247,7 @@ describe("loadConfig", () => {
 
 // ─── Prompt Builder Tests ───────────────────────────────────────────────────
 
-import { getPendingTasks, isTaskUnblocked, hasPendingDecision } from "../scripts/daemon/prompt-builder";
+import { buildTaskPrompt, getPendingTasks, getTask, isTaskUnblocked, hasPendingDecision } from "../scripts/daemon/prompt-builder";
 
 describe("getPendingTasks", () => {
   it("returns only not-started tasks assigned to agents", () => {
@@ -275,6 +275,14 @@ describe("getPendingTasks", () => {
       const pB = priorityMap[`${tasks[i + 1].importance}-${tasks[i + 1].urgency}`] ?? 3;
       expect(pA).toBeLessThanOrEqual(pB);
     }
+  });
+});
+
+describe("buildTaskPrompt", () => {
+  it("tolerates generated skills with missing agentIds", () => {
+    const task = getTask("task_b8HhMVxOiZKZ");
+    expect(task).not.toBeNull();
+    expect(() => buildTaskPrompt(task!.assignedTo!, task!)).not.toThrow();
   });
 });
 

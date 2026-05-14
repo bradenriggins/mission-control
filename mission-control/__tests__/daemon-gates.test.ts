@@ -8,6 +8,7 @@ import {
 
 describe("resolveProjectCwd", () => {
   const workspaceRoot = "/opt/mission-control/mission-control";
+  const configPath = "/etc/mission-control/project-cwds.json";
 
   it("uses the workspace root only for unassigned tasks", () => {
     expect(resolveProjectCwd(null, { workspaceRoot })).toBe(workspaceRoot);
@@ -16,6 +17,7 @@ describe("resolveProjectCwd", () => {
   it("returns a mapped absolute project cwd when it exists", () => {
     const cwd = resolveProjectCwd("proj_chcp", {
       workspaceRoot,
+      configPath,
       exists: (candidate) => candidate === "/etc/mission-control/project-cwds.json" || candidate === "/opt/chcp-team-agent-kit",
       readFile: () => JSON.stringify({ proj_chcp: "/opt/chcp-team-agent-kit" }),
     });
@@ -26,6 +28,7 @@ describe("resolveProjectCwd", () => {
   it("fails closed when a task has a project but the map is missing", () => {
     expect(() => resolveProjectCwd("proj_missing", {
       workspaceRoot,
+      configPath,
       exists: () => false,
       readFile: () => "{}",
     })).toThrow(/project-cwds.json is missing/);
@@ -34,6 +37,7 @@ describe("resolveProjectCwd", () => {
   it("fails closed when a project id is not mapped", () => {
     expect(() => resolveProjectCwd("proj_missing", {
       workspaceRoot,
+      configPath,
       exists: (candidate) => candidate === "/etc/mission-control/project-cwds.json",
       readFile: () => JSON.stringify({ proj_other: "/opt/chcp-team-agent-kit" }),
     })).toThrow(/not mapped/);
@@ -42,6 +46,7 @@ describe("resolveProjectCwd", () => {
   it("fails closed when a mapped cwd no longer exists", () => {
     expect(() => resolveProjectCwd("proj_chcp", {
       workspaceRoot,
+      configPath,
       exists: (candidate) => candidate === "/etc/mission-control/project-cwds.json",
       readFile: () => JSON.stringify({ proj_chcp: "/opt/chcp-team-agent-kit-old" }),
     })).toThrow(/does not exist/);

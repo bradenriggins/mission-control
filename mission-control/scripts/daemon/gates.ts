@@ -2,11 +2,15 @@ import { existsSync, readFileSync } from "fs";
 import { execFileSync, execSync } from "child_process";
 import path from "path";
 
-const DEFAULT_PROJECT_CWDS_FILE = `${process.env.CHCP_MC_ETC_DIR || "/etc/mission-control"}/project-cwds.json`;
 const DEFAULT_WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
-const DEFAULT_MC_ROOT = "/opt/mission-control/mission-control";
-const DEFAULT_CHCP_KIT_ROOT = (process.env.CHCP_TEAM_KIT_ROOT || "/opt/chcp-team-agent-kit");
+const IS_STAGING_WORKSPACE = DEFAULT_WORKSPACE_ROOT.startsWith("/home/deploy/staging/mission-control");
+const DEFAULT_MC_ETC_DIR = process.env.CHCP_MC_ETC_DIR || (IS_STAGING_WORKSPACE ? "/home/deploy/staging/mc-etc" : "/etc/mission-control");
+const DEFAULT_PROJECT_CWDS_FILE = `${DEFAULT_MC_ETC_DIR}/project-cwds.json`;
+const DEFAULT_MC_ROOT = process.env.CHCP_MC_ROOT || (IS_STAGING_WORKSPACE ? "/home/deploy/staging/mission-control/mission-control" : "/opt/mission-control/mission-control");
+const DEFAULT_CHCP_KIT_ROOT = process.env.CHCP_TEAM_KIT_ROOT || (IS_STAGING_WORKSPACE ? "/home/deploy/staging/chcp-team-agent-kit" : "/opt/chcp-team-agent-kit");
 const COMPLIANCE_PROJECT_ID = "proj_s4ut0lIHhOdY";
+const KNOWN_MC_ROOTS = new Set([DEFAULT_MC_ROOT, "/opt/mission-control/mission-control", "/home/deploy/staging/mission-control/mission-control"]);
+const KNOWN_CHCP_KIT_ROOTS = new Set([DEFAULT_CHCP_KIT_ROOT, "/opt/chcp-team-agent-kit", "/home/deploy/staging/chcp-team-agent-kit"]);
 
 export interface ResolveProjectCwdOptions {
   configPath?: string;
@@ -117,7 +121,7 @@ export function buildPostRunVerificationCommands(projectId: string | null | unde
     },
   ];
 
-  if (cwd === DEFAULT_MC_ROOT) {
+  if (KNOWN_MC_ROOTS.has(cwd)) {
     commands.push({
       label: "Mission Control validation tests",
       command: "pnpm test __tests__/validations.test.ts -- --runInBand",
@@ -126,7 +130,7 @@ export function buildPostRunVerificationCommands(projectId: string | null | unde
     });
   }
 
-  if (cwd === DEFAULT_CHCP_KIT_ROOT) {
+  if (KNOWN_CHCP_KIT_ROOTS.has(cwd)) {
     if (projectId === COMPLIANCE_PROJECT_ID) {
       commands.push({
         label: "CHCP privacy/runtime regression tests",

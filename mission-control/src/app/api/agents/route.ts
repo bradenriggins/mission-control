@@ -7,6 +7,10 @@ import { requireOwner } from "@/lib/owner-guard";
 
 export const dynamic = "force-dynamic";
 
+function list(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const id = searchParams.get("id");
@@ -182,8 +186,9 @@ export async function DELETE(request: Request) {
         task.assignedTo = null;
         task.updatedAt = new Date().toISOString();
       }
-      if (task.collaborators.includes(id)) {
-        task.collaborators = task.collaborators.filter((c) => c !== id);
+      const collaborators = list(task.collaborators);
+      if (collaborators.includes(id)) {
+        task.collaborators = collaborators.filter((c) => c !== id);
         task.updatedAt = new Date().toISOString();
       }
     }
@@ -192,8 +197,9 @@ export async function DELETE(request: Request) {
   // Clean up agentIds in skills
   await mutateSkillsLibrary(async (data) => {
     for (const skill of data.skills) {
-      if (skill.agentIds.includes(id)) {
-        skill.agentIds = skill.agentIds.filter((a) => a !== id);
+      const agentIds = list(skill.agentIds);
+      if (agentIds.includes(id)) {
+        skill.agentIds = agentIds.filter((a) => a !== id);
         skill.updatedAt = new Date().toISOString();
       }
     }

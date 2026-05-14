@@ -26,9 +26,10 @@ interface AgentDef {
 
 interface SkillDef {
   id: string;
-  name: string;
+  name?: string;
+  title?: string;
   content: string;
-  agentIds: string[];
+  agentIds?: string[];
 }
 
 interface TaskDef {
@@ -57,19 +58,25 @@ function readJSON<T>(filename: string): T {
   return JSON.parse(raw) as T;
 }
 
+function list<T = unknown>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
+
 function getAgent(agentId: string): AgentDef | null {
   const data = readJSON<{ agents: AgentDef[] }>("agents.json");
-  return data.agents.find(a => a.id === agentId) ?? null;
+  return list<AgentDef>(data.agents).find(a => a.id === agentId) ?? null;
 }
 
 function getLinkedSkills(agent: AgentDef): SkillDef[] {
   const data = readJSON<{ skills: SkillDef[] }>("skills-library.json");
   const seen = new Set<string>();
   const result: SkillDef[] = [];
+  const agentSkillIds = list<string>(agent.skillIds);
 
-  for (const skill of data.skills) {
-    const linkedByAgent = agent.skillIds.includes(skill.id);
-    const linkedBySkill = skill.agentIds.includes(agent.id);
+  for (const skill of list<SkillDef>(data.skills)) {
+    const skillAgentIds = list<string>(skill.agentIds);
+    const linkedByAgent = agentSkillIds.includes(skill.id);
+    const linkedBySkill = skillAgentIds.includes(agent.id);
     if ((linkedByAgent || linkedBySkill) && !seen.has(skill.id)) {
       seen.add(skill.id);
       result.push(skill);
@@ -86,6 +93,7 @@ function getLinkedSkills(agent: AgentDef): SkillDef[] {
  */
 function buildAgentPersona(agent: AgentDef, skills: SkillDef[]): string {
   const lines: string[] = [];
+  const capabilities = list<string>(agent.capabilities);
 
   lines.push(`You are acting as a ${agent.name} — ${agent.description}.`);
   lines.push("");
@@ -96,9 +104,9 @@ function buildAgentPersona(agent: AgentDef, skills: SkillDef[]): string {
     lines.push("");
   }
 
-  if (agent.capabilities.length > 0) {
+  if (capabilities.length > 0) {
     lines.push("## Your Capabilities");
-    for (const cap of agent.capabilities) {
+    for (const cap of capabilities) {
       lines.push(`- ${cap}`);
     }
     lines.push("");
@@ -108,7 +116,7 @@ function buildAgentPersona(agent: AgentDef, skills: SkillDef[]): string {
     lines.push("## Your Skills");
     lines.push("");
     for (const skill of skills) {
-      lines.push(`### ${skill.name}`);
+      lines.push(`### ${skill.name ?? skill.title ?? skill.id}`);
       lines.push(skill.content);
       lines.push("");
     }
@@ -122,6 +130,8 @@ function buildAgentPersona(agent: AgentDef, skills: SkillDef[]): string {
  */
 function buildTaskInstructions(task: TaskDef): string {
   const lines: string[] = [];
+  const subtasks = list<{ id: string; title: string; done: boolean }>(task.subtasks);
+  const acceptanceCriteria = list<string>(task.acceptanceCriteria);
 
   lines.push(`## Your Current Task`);
   lines.push("");
@@ -135,18 +145,18 @@ function buildTaskInstructions(task: TaskDef): string {
     lines.push(task.description);
   }
 
-  if (task.subtasks.length > 0) {
+  if (subtasks.length > 0) {
     lines.push("");
     lines.push("**Subtasks:**");
-    for (const sub of task.subtasks) {
+    for (const sub of subtasks) {
       lines.push(`- [${sub.done ? "x" : " "}] ${sub.title}`);
     }
   }
 
-  if (task.acceptanceCriteria.length > 0) {
+  if (acceptanceCriteria.length > 0) {
     lines.push("");
     lines.push("**Acceptance Criteria (Definition of Done):**");
-    for (const criteria of task.acceptanceCriteria) {
+    for (const criteria of acceptanceCriteria) {
       lines.push(`- ${criteria}`);
     }
   }
@@ -169,6 +179,7 @@ function buildTaskInstructions(task: TaskDef): string {
  * Build the standard operating procedures section
  */
 function buildSOP(agentId: string, task: TaskDef): string {
+  const subtasks = list(task.subtasks);
   const lines = [
     "## Standard Operating Procedures",
     "",
@@ -189,7 +200,7 @@ function buildSOP(agentId: string, task: TaskDef): string {
     "Do NOT run `pnpm gen:context`. Focus entirely on executing the task.",
   ];
 
-  if (task.subtasks.length > 0) {
+  if (subtasks.length > 0) {
     lines.push("");
     lines.push("## Subtask Progress Reporting");
     lines.push("");
@@ -214,8 +225,10 @@ function buildRestartContext(missionId: string): string | null {
     if (!existsSync(filePath)) return null;
 
     const data = JSON.parse(readFileSync(filePath, "utf-8")) as ProjectRunsFile;
-    const projectRun = data.missions.find(m => m.id === missionId);
-    if (!projectRun || projectRun.taskHistory.length === 0) return null;
+    const projectRun = list<ProjectRunsFile["missions"][number]>(data.missions).find(m => m.id === missionId);
+    if (!projectRun) return null;
+    const taskHistory = list<ProjectRunTaskEntry>(projectRun.taskHistory);
+    if (taskHistory.length === 0) return null;
 
     const lines: string[] = [
       "## Previous Project Run Context",
@@ -225,8 +238,8 @@ function buildRestartContext(missionId: string): string | null {
     ];
 
     // Group by status for clarity
-    const completed = projectRun.taskHistory.filter(e => e.status === "completed");
-    const failed = projectRun.taskHistory.filter(e => e.status !== "completed");
+    const completed = taskHistory.filter(e => e.status === "completed");
+    const failed = taskHistory.filter(e => e.status !== "completed");
 
     if (completed.length > 0) {
       lines.push("**Completed tasks:**");
@@ -278,7 +291,7 @@ function buildRetryContext(taskId: string): string | null {
     const data = JSON.parse(readFileSync(filePath, "utf-8")) as { decisions: DecisionRecord[] };
 
     // Find answered decisions for this task, sorted by most recent
-    const answered = data.decisions
+    const answered = list<DecisionRecord>(data.decisions)
       .filter(d => d.taskId === taskId && d.status === "answered" && d.answer)
       .sort((a, b) => {
         const ta = a.answeredAt ? new Date(a.answeredAt).getTime() : 0;
@@ -376,8 +389,9 @@ function buildFieldOpsContext(agentId: string, task: TaskDef): string | null {
   ];
 
   // Connected services
-  if (services?.services && services.services.length > 0) {
-    const serviceList = services.services.map(
+  const serviceDefs = list<FieldServiceDef>(services?.services);
+  if (serviceDefs.length > 0) {
+    const serviceList = serviceDefs.map(
       s => `${s.name} (${s.status})`
     ).join(", ");
     lines.push(`**Connected Services:** ${serviceList}`);
@@ -386,8 +400,9 @@ function buildFieldOpsContext(agentId: string, task: TaskDef): string | null {
   }
 
   // Active missions
-  if (missions?.missions) {
-    const active = missions.missions.filter(m => m.status === "active");
+  const missionDefs = list<FieldMissionDef>(missions?.missions);
+  if (missionDefs.length > 0) {
+    const active = missionDefs.filter(m => m.status === "active");
     if (active.length > 0) {
       lines.push(`**Active Missions:** ${active.length}`);
       for (const m of active.slice(0, 5)) {
@@ -397,8 +412,8 @@ function buildFieldOpsContext(agentId: string, task: TaskDef): string | null {
   }
 
   // Field tasks relevant to this agent or linked to this task
-  if (fieldTasks?.tasks && fieldTasks.tasks.length > 0) {
-    const allFieldTasks = fieldTasks.tasks;
+  const allFieldTasks = list<FieldTaskDef>(fieldTasks?.tasks);
+  if (allFieldTasks.length > 0) {
 
     // Tasks pending approval
     const pending = allFieldTasks.filter(t => t.status === "pending-approval");
@@ -477,7 +492,8 @@ export function buildTaskPrompt(agentId: string, task: TaskDef, missionId?: stri
   const privacySections: string[] = [];
 
   // Inject Field Ops context for agents with the field_ops skill
-  const hasFieldOpsSkill = skills.some(s => s.id === "skill_field_ops") || agent.skillIds.includes("skill_field_ops");
+  const agentSkillIds = list<string>(agent.skillIds);
+  const hasFieldOpsSkill = skills.some(s => s.id === "skill_field_ops") || agentSkillIds.includes("skill_field_ops");
   if (hasFieldOpsSkill) {
     const fieldOpsCtx = buildFieldOpsContext(agentId, task);
     if (fieldOpsCtx) {
@@ -535,7 +551,7 @@ export function buildScheduledPrompt(command: string): string {
  */
 export function getTask(taskId: string): TaskDef | null {
   const data = readJSON<{ tasks: TaskDef[] }>("tasks.json");
-  return data.tasks.find(t => t.id === taskId) ?? null;
+  return list<TaskDef>(data.tasks).find(t => t.id === taskId) ?? null;
 }
 
 /**
@@ -544,7 +560,7 @@ export function getTask(taskId: string): TaskDef | null {
 export function getPendingTasks(): TaskDef[] {
   const data = readJSON<{ tasks: TaskDef[] }>("tasks.json");
 
-  const pending = data.tasks.filter(t =>
+  const pending = list<TaskDef>(data.tasks).filter(t =>
     t.kanban === "not-started" &&
     t.assignedTo !== null &&
     t.assignedTo !== "me"
@@ -571,11 +587,12 @@ export function getPendingTasks(): TaskDef[] {
  * Check if a task is unblocked (all blockedBy tasks are done)
  */
 export function isTaskUnblocked(task: TaskDef & { blockedBy: string[] }): boolean {
-  if (!task.blockedBy || task.blockedBy.length === 0) return true;
+  const blockedBy = list<string>(task.blockedBy);
+  if (blockedBy.length === 0) return true;
 
   const allTasks = readJSON<{ tasks: Array<{ id: string; kanban: string }> }>("tasks.json");
-  return task.blockedBy.every(blockerId => {
-    const blocker = allTasks.tasks.find(t => t.id === blockerId);
+  return blockedBy.every(blockerId => {
+    const blocker = list<{ id: string; kanban: string }>(allTasks.tasks).find(t => t.id === blockerId);
     return blocker?.kanban === "done";
   });
 }
@@ -585,5 +602,5 @@ export function isTaskUnblocked(task: TaskDef & { blockedBy: string[] }): boolea
  */
 export function hasPendingDecision(taskId: string): boolean {
   const decisions = readJSON<{ decisions: Array<{ taskId: string | null; status: string }> }>("decisions.json");
-  return decisions.decisions.some(d => d.taskId === taskId && d.status === "pending");
+  return list<{ taskId: string | null; status: string }>(decisions.decisions).some(d => d.taskId === taskId && d.status === "pending");
 }
