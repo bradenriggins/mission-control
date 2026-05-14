@@ -1,13 +1,34 @@
 import { NextResponse } from "next/server";
 import { readFile } from "fs/promises";
+import path from "path";
 import { getTasks, getGoals, getProjects, getBrainDump, getInbox, getDecisions, getActivityLog, getAgents } from "@/lib/data";
 import { ownerRelevantUnreadMessages } from "@/lib/inbox-attention";
 
 export const dynamic = "force-dynamic";
 
+const IS_STAGING_WORKSPACE = process.cwd().startsWith("/home/deploy/staging/mission-control");
+const KIT_ROOT = process.env.CHCP_TEAM_KIT_ROOT ?? (IS_STAGING_WORKSPACE ? "/home/deploy/staging/chcp-team-agent-kit" : "/opt/chcp-team-agent-kit");
+
+interface StreakData {
+  currentStreak: number;
+  longestStreak: number;
+  lastResult: string | null;
+  lastFailureReason: string | null;
+  totalRuns: number;
+}
+
+async function readStreakData(): Promise<StreakData | null> {
+  try {
+    const raw = await readFile(path.join(KIT_ROOT, "state/reliability/30-day-streak.json"), "utf-8");
+    return JSON.parse(raw) as StreakData;
+  } catch {
+    return null;
+  }
+}
+
 async function readDetectorCount(): Promise<number | null> {
   try {
-    const raw = await readFile("/opt/chcp-team-agent-kit/state/monitor-omniscience/detectors/manifest.json", "utf-8");
+    const raw = await readFile(path.join(KIT_ROOT, "state/monitor-omniscience/detectors/manifest.json"), "utf-8");
     const data = JSON.parse(raw) as { detectors?: unknown[] };
     return Array.isArray(data.detectors) ? data.detectors.length : null;
   } catch {
@@ -23,7 +44,7 @@ function outcomeTone(bad: boolean, warn: boolean): "good" | "warn" | "danger" | 
 
 export async function GET() {
   // Read all data files in parallel (reads are safe, no locking needed)
-  const [tasksData, goalsData, projectsData, brainDumpData, inboxData, decisionsData, activityData, agentsData] = await Promise.all([
+  const [tasksData, goalsData, projectsData, brainDumpData, inboxData, decisionsData, activityData, agentsData, streakData] = await Promise.all([
     getTasks(),
     getGoals(),
     getProjects(),
@@ -32,6 +53,7 @@ export async function GET() {
     getDecisions(),
     getActivityLog(),
     getAgents(),
+    readStreakData(),
   ]);
 
   // Filter soft-deleted
@@ -95,9 +117,20 @@ export async function GET() {
     {
       id: "reliability",
       label: "Reliability",
-      value: `${reliabilityActive.length}/${reliabilityOpen.length}`,
-      detail: "active/open V2 reliability tasks",
-      tone: outcomeTone(false, reliabilityOpen.length > reliabilityActive.length),
+      value: streakData != null && streakData.totalRuns > 0
+        ? streakData.currentStreak > 0
+          ? `${streakData.currentStreak}/720 runs`
+          : "streak reset"
+        : `${reliabilityActive.length}/${reliabilityOpen.length}`,
+      detail: streakData != null && streakData.totalRuns > 0
+        ? streakData.currentStreak > 0
+          ? `${streakData.currentStreak} consecutive passes toward 720-run (30d) goal. Best: ${streakData.longestStreak}. Open tasks: ${reliabilityOpen.length}.`
+          : `Streak reset. ${streakData.lastFailureReason ?? "Unknown failure"}. Open tasks: ${reliabilityOpen.length}.`
+        : "active/open V2 reliability tasks",
+      tone: outcomeTone(
+        streakData != null && streakData.lastResult === "fail",
+        streakData == null || reliabilityOpen.length > reliabilityActive.length,
+      ),
     },
     {
       id: "detectors",

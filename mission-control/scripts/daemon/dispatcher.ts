@@ -5,7 +5,7 @@ import { logger } from "./logger";
 import { AgentRunner, parseClaudeOutput } from "./runner";
 import { withDataWriteLock, writeJsonAtomicLocked } from "./state-lock";
 import { HealthMonitor } from "./health";
-import { buildTaskPrompt, buildScheduledPrompt, getPendingTasks, isTaskUnblocked, hasPendingDecision } from "./prompt-builder";
+import { buildScheduledPrompt, getPendingTasks, isTaskUnblocked, hasPendingDecision } from "./prompt-builder";
 import type { DaemonConfig, ProjectRunsFile } from "./types";
 
 const DATA_DIR = path.resolve(__dirname, "../../data");
@@ -220,7 +220,9 @@ export class Dispatcher {
     try {
       logger.info("dispatcher", `Dispatching task ${taskId} to agent "${agentId}"`);
 
-      // Build task data for prompt (re-read to get fresh state)
+      // Re-read to get fresh state before launching through the canonical
+      // task runner. run-task.ts owns pre-spawn gates, active-runs state,
+      // completion side effects, verification, and mission continuation.
       const { getTask } = await import("./prompt-builder");
       const task = getTask(taskId);
       if (!task) {
@@ -228,48 +230,66 @@ export class Dispatcher {
         return;
       }
 
-      const prompt = buildTaskPrompt(agentId, task);
-
       // Start tracking the session
       const sessionId = this.health.startSession(agentId, taskId, "task", 0);
 
-      // Spawn the Claude Code process
-      const spawnPromise = this.runner.spawnAgent({
-        prompt,
-        timeoutMinutes: this.config.execution.timeoutMinutes,
-        skipPermissions: this.config.execution.skipPermissions,
-        allowedTools: this.config.execution.allowedTools,
-        cwd: "", // Uses runner default (workspace root)
-        onSpawned: (pid) => {
-          if (pid > 0) {
-            this.health.updateSessionPid(sessionId, pid);
-          }
-        },
+      const scriptPath = path.resolve(__dirname, "run-task.ts");
+      const args = [
+        "--import", "tsx",
+        scriptPath,
+        taskId,
+        "--source", "daemon",
+      ];
+      if (this.config.execution.agentTeams) {
+        args.push("--agent-teams");
+      }
+
+      const child = spawn(process.execPath, args, {
+        cwd: WORKSPACE_ROOT,
+        stdio: ["ignore", "pipe", "pipe"],
+        shell: false,
+      });
+      if (child.pid && child.pid > 0) {
+        this.health.updateSessionPid(sessionId, child.pid);
+      }
+
+      let stdout = "";
+      let stderr = "";
+      child.stdout?.on("data", (chunk: Buffer) => {
+        stdout += chunk.toString();
+        if (stdout.length > 1_000_000) stdout = stdout.slice(-1_000_000);
+      });
+      child.stderr?.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString();
+        if (stderr.length > 1_000_000) stderr = stderr.slice(-1_000_000);
       });
 
-      // Handle completion asynchronously
-      spawnPromise.then(result => {
-        // Parse cost/usage from Claude Code output
-        const meta = parseClaudeOutput(result.stdout);
+      child.on("error", (err) => {
+        const message = err instanceof Error ? err.message : String(err);
+        this.health.endSession(sessionId, 1, message, false);
+        logger.error("dispatcher", `Dispatch error for ${taskId}: ${message}`);
+        this.handleFailure(taskId, agentId, { exitCode: 1, stderr: message, timedOut: false });
+      });
 
+      child.on("close", (exitCode, signal) => {
+        const normalizedExitCode = exitCode ?? (signal === "SIGTERM" ? 143 : null);
+        const errorText = stderr || (signal ? `Process exited via ${signal}` : "");
+        const meta = parseClaudeOutput(stdout);
         this.health.endSession(
           sessionId,
-          result.exitCode,
-          result.stderr || null,
-          result.timedOut,
+          normalizedExitCode,
+          errorText || null,
+          false,
           meta.totalCostUsd,
           meta.numTurns,
           meta.usage,
         );
 
-        if (result.exitCode === 0 && !result.timedOut) {
+        if (normalizedExitCode === 0) {
           logger.info("dispatcher", `Task ${taskId} completed successfully by ${agentId}`);
         } else {
-          this.handleFailure(taskId, agentId, result);
+          this.handleFailure(taskId, agentId, { exitCode: normalizedExitCode, stderr: errorText, timedOut: false });
         }
-      }).catch(err => {
-        this.health.endSession(sessionId, 1, err instanceof Error ? err.message : String(err), false);
-        logger.error("dispatcher", `Dispatch error for ${taskId}: ${err instanceof Error ? err.message : String(err)}`);
       });
 
     } catch (err) {
@@ -286,6 +306,12 @@ export class Dispatcher {
     agentId: string,
     result: { exitCode: number | null; stderr: string; timedOut: boolean }
   ): void {
+    const wasDaemonShutdown = result.exitCode === 143 && !result.timedOut;
+    if (wasDaemonShutdown) {
+      logger.warn("dispatcher", `Task ${taskId} stopped because the daemon shut down; not scheduling a retry`);
+      return;
+    }
+
     const retryCount = this.health.getRetryCount(taskId);
 
     if (retryCount < this.config.execution.retries) {
