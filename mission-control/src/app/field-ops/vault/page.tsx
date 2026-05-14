@@ -401,7 +401,7 @@ export default function VaultPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div>
-            <h1 className="text-xl font-bold flex items-center gap-2">
+            <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
               <Lock className="h-5 w-5" />
               Credential Vault
             </h1>

@@ -96,7 +96,7 @@ export default function ProjectsPage() {
       <BreadcrumbNav items={[{ label: "Ventures" }]} />
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
-          <h1 className="text-xl font-bold">Ventures</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Ventures</h1>
           {archivedCount > 0 && (
             <Tip content="Toggle archived ventures">
               <Button

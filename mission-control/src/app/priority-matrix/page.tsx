@@ -112,7 +112,7 @@ export default function EisenhowerPage() {
       <BreadcrumbNav items={[{ label: "Priority Matrix" }]} />
 
       <div className="flex items-center justify-between flex-wrap gap-2">
-        <h1 className="text-xl font-bold">Priority Matrix</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Priority Matrix</h1>
         <div className="flex items-center gap-2">
           <Filter className="h-3.5 w-3.5 text-muted-foreground" />
           <Select value={filterProject} onValueChange={setFilterProject}>

@@ -118,7 +118,7 @@ export default function MissionsPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Rocket className="h-6 w-6" />
-          <h1 className="text-2xl font-bold">Missions</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Missions</h1>
         </div>
         <Button size="sm" className="gap-1.5" onClick={() => setFormOpen(true)}>
           <Plus className="h-4 w-4" />
@@ -155,7 +155,7 @@ export default function MissionsPage() {
       {!loading && filtered.length === 0 && statusFilter === "all" && (
         <GettingStartedCard
           title="What are Missions?"
-          description="Missions are containers for related field tasks. Each mission has its own autonomy level that controls whether tasks need your approval. Think of a mission as a campaign — like 'Social Media Launch' or 'Payment Processing Setup'."
+          description="Missions are containers for related field tasks. Each mission has its own autonomy level that controls whether tasks need your approval. Think of a mission as a campaign, like 'Social Media Launch' or 'Payment Processing Setup'."
           steps={[
             "Click '+ New Mission' above",
             "Give it a title and choose an autonomy level",

@@ -25,8 +25,18 @@ import { getAgentIcon } from "@/lib/agent-icons";
 import type { Project, ProjectStatus, AgentDefinition } from "@/lib/types";
 
 const PROJECT_COLORS = [
-  "#6366f1", "#8b5cf6", "#ec4899", "#f43f5e",
-  "#f97316", "#eab308", "#22c55e", "#06b6d4",
+  "oklch(0.65 0.20 265)",
+  "oklch(0.62 0.22 295)",
+  "oklch(0.65 0.22 340)",
+  "oklch(0.65 0.22 25)",
+  "oklch(0.70 0.18 50)",
+  "oklch(0.78 0.16 90)",
+  "oklch(0.68 0.17 145)",
+  "oklch(0.70 0.13 200)",
+  "oklch(0.65 0.16 230)",
+  "oklch(0.55 0.18 270)",
+  "oklch(0.55 0.04 260)",
+  "oklch(0.60 0.06 30)",
 ];
 
 interface EditProjectDialogProps {

@@ -36,21 +36,21 @@ const AUTONOMY_MODES = [
     label: "Manual Approval",
     icon: ShieldCheck,
     description: "Every task requires your explicit approval. Safest mode.",
-    activeClasses: "bg-emerald-600 text-white hover:bg-emerald-700 border-emerald-600",
+    activeClasses: "bg-success text-white hover:bg-success/90 border-success",
   },
   {
     mode: "approve-high-risk" as AutonomyLevel,
     label: "Supervised",
     icon: ShieldAlert,
     description: "Only high and medium risk tasks need approval. Low risk auto-approves.",
-    activeClasses: "bg-amber-600 text-white hover:bg-amber-700 border-amber-600",
+    activeClasses: "bg-warning text-white hover:bg-warning/90 border-warning",
   },
   {
     mode: "full-autonomy" as AutonomyLevel,
     label: "Full Autonomy",
     icon: ShieldOff,
     description: "Only HIGH risk tasks (payments, ads) still require approval. Everything else auto-approves.",
-    activeClasses: "bg-red-600 text-white hover:bg-red-700 border-red-600",
+    activeClasses: "bg-destructive text-white hover:bg-destructive/90 border-destructive",
   },
 ];
 

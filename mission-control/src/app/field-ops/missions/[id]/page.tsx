@@ -584,7 +584,7 @@ export default function MissionDetailPage() {
         <div className="space-y-1 min-w-0 flex-1">
           <div className="flex items-center gap-3">
             <Rocket className="h-6 w-6 shrink-0" />
-            <h1 className="text-2xl font-bold truncate">{mission.title}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight truncate">{mission.title}</h1>
           </div>
           {mission.description && (
             <p className="text-sm text-muted-foreground ml-9">

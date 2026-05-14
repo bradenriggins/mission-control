@@ -86,7 +86,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
       {/* Mobile sidebar backdrop */}
       {isMobile && sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm"
+          className="fixed inset-0 z-40 bg-foreground/40 backdrop-blur-md"
           onClick={() => setSidebarOpen(false)}
         />
       )}
@@ -110,7 +110,7 @@ export function LayoutShell({ children }: LayoutShellProps) {
         {!online && (
           <div className="mb-4 rounded-md bg-destructive/10 border border-destructive/20 text-destructive text-xs text-center py-2 px-3 flex items-center justify-center gap-2">
             <span className="inline-block h-1.5 w-1.5 rounded-full bg-destructive animate-pulse" />
-            Connection lost — changes may not save. Retrying automatically...
+            Connection lost. Retrying automatically...
           </div>
         )}
         <ActiveRunsProvider>

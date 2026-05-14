@@ -133,7 +133,7 @@ export default function NewAgentPage() {
         <Button variant="ghost" size="icon" onClick={() => router.back()}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <h1 className="text-xl font-bold">Create New Agent</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Create New Agent</h1>
       </div>
 
       {error && (

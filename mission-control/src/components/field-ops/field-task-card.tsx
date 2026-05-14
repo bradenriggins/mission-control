@@ -415,7 +415,7 @@ export function FieldTaskCard({
           {isPending && (
             <Button
               size="sm"
-              className="gap-1 text-xs h-7 bg-emerald-600 hover:bg-emerald-700 text-white"
+              className="gap-1 text-xs h-7 bg-success text-white hover:bg-success/90"
               onClick={() => onStatusChange(task.id, "approved")}
             >
               <CheckCircle2 className="h-3 w-3" />

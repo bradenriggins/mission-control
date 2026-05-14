@@ -169,7 +169,7 @@ export default function TeamMemberPage() {
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="text-xl font-bold">{agent.name}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{agent.name}</h1>
             <Badge variant={agent.status === "active" ? "default" : "secondary"} className="text-xs">
               {agent.status}
             </Badge>

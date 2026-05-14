@@ -350,7 +350,7 @@ export default function ServicesPage() {
       });
       const data = await res.json();
       if (res.status === 401) {
-        showError("Vault is locked — unlock the vault first to test credentials.");
+        showError("Vault is locked, unlock the vault first to test credentials.");
         return;
       }
       setTestResults((prev) => ({
@@ -397,7 +397,7 @@ export default function ServicesPage() {
 
       {/* Header */}
       <div>
-        <h1 className="text-xl font-bold flex items-center gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
           <Globe className="h-5 w-5" />
           Services
         </h1>
@@ -579,7 +579,7 @@ export default function ServicesPage() {
             <>
               <GettingStartedCard
                 title="Connect Your First Service"
-                description="Services are the external platforms your agents will interact with — Twitter, Stripe, Ethereum, email providers, and more. Browse the catalog to see what's available, then activate a service by providing your API credentials."
+                description="Services are the external platforms your agents will interact with, Twitter, Stripe, Ethereum, email providers, and more. Browse the catalog to see what's available, then activate a service by providing your API credentials."
                 steps={[
                   "Switch to the 'Service Library' tab above",
                   "Find a service and click its setup guide",

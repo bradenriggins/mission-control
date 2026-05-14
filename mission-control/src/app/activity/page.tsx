@@ -126,7 +126,7 @@ export default function ActivityPage() {
     <div className="space-y-6">
       <BreadcrumbNav items={[{ label: "Activity" }]} />
 
-      <h1 className="text-xl font-bold flex items-center gap-2">
+      <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
         <Activity className="h-5 w-5" />
         Activity Log
       </h1>

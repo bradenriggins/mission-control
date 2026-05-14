@@ -131,7 +131,7 @@ export default function GoalsPage() {
       <BreadcrumbNav items={[{ label: "Objectives" }]} />
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold">Objectives</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Objectives</h1>
           <p className="text-sm text-muted-foreground">Long-term objectives → milestones → tasks</p>
         </div>
         <Tip content="Create a new objective">

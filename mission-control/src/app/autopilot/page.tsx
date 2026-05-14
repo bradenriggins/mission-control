@@ -243,7 +243,7 @@ export default function AutopilotPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Rocket className="h-6 w-6" />
-          <h2 className="text-2xl font-bold">Autopilot</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Autopilot</h2>
           <Badge variant={isRunning ? "default" : "secondary"} className={isRunning ? "bg-green-600" : ""}>
             {isRunning ? "Running" : "Stopped"}
           </Badge>
@@ -305,7 +305,7 @@ export default function AutopilotPage() {
           <span className={cn("font-semibold", status.stats.tasksFailed > 0 && "text-rose-400")}>{status.stats.tasksFailed}</span>
           <span className="text-muted-foreground">failures{status.lastPollAt && ` · last poll ${formatRelativeTime(status.lastPollAt)}`}</span>
         </span>
-        <span className="flex items-center gap-2" title="Claude Max subscription — usage is included, not metered.">
+        <span className="flex items-center gap-2" title="Claude Max subscription, usage is included (not metered).">
           <span className="font-semibold">{status.stats.tasksCompleted}</span>
           <span className="text-muted-foreground">verified completions (Max included)</span>
         </span>

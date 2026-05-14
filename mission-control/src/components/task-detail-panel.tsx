@@ -220,7 +220,7 @@ export function TaskDetailPanel({ task, projects, goals, allTasks, onUpdate, onD
   return (
     <>
       {/* Backdrop */}
-      <div className="fixed inset-0 z-40 bg-black/40 backdrop-blur-sm cursor-pointer" onClick={onClose} />
+      <div className="fixed inset-0 z-40 bg-foreground/30 backdrop-blur-md cursor-pointer" onClick={onClose} />
 
       {/* Panel */}
       <aside

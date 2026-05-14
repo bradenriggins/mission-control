@@ -94,7 +94,7 @@ export default function SkillEditorPage() {
         <Button variant="ghost" size="icon" onClick={() => router.push("/skills")}>
           <ArrowLeft className="h-4 w-4" />
         </Button>
-        <h1 className="text-xl font-bold flex-1">Edit Skill</h1>
+        <h1 className="text-2xl font-semibold tracking-tight flex-1">Edit Skill</h1>
         <Button
           variant="destructive"
           size="sm"

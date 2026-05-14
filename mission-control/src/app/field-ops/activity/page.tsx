@@ -346,7 +346,7 @@ export default function FieldActivityPage() {
 
       {/* Header */}
       <div className="flex items-center gap-2">
-        <h1 className="text-xl font-bold flex items-center gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
           <Activity className="h-5 w-5" />
           Field Activity
         </h1>
@@ -391,7 +391,7 @@ export default function FieldActivityPage() {
         <>
           <GettingStartedCard
             title="Activity Trail"
-            description="Every action in Field Ops is logged here — task creation, approval, execution, credential access, and more. This is your audit trail for monitoring what your agents have done."
+            description="Every action in Field Ops is logged here, task creation, approval, execution, credential access, and more. This is your audit trail for monitoring what your agents have done."
             learnMoreHref="/guide#field-ops"
             storageKey="mc-fieldops-activity-intro"
           />

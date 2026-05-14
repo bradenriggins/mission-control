@@ -299,7 +299,7 @@ export default function CommandCenterPage() {
               <Rocket className="h-8 w-8 text-primary" />
             </div>
             <div>
-              <h1 className="text-2xl font-bold">Welcome to Mission Control</h1>
+              <h1 className="text-2xl font-semibold tracking-tight">Welcome to Mission Control</h1>
               <p className="text-muted-foreground mt-2">
                 Your command center for supervising AI agents. Create ventures, delegate tasks, and let your crew handle the rest.
               </p>
@@ -647,7 +647,7 @@ export default function CommandCenterPage() {
               ) : (
                 <div className="space-y-2">
                   {pendingDecisions.slice(0, 3).map((dec) => (
-                    <div key={dec.id} className="text-xs border-l-2 border-yellow-500/30 pl-2">
+                    <div key={dec.id} className="text-xs rounded-md border border-warning/20 bg-warning/5 px-2 py-1">
                       <p className="font-medium truncate">{dec.question}</p>
                       <p className="text-xs text-muted-foreground">
                         from {dec.requestedBy} · {dec.options.length} options
@@ -835,7 +835,7 @@ export default function CommandCenterPage() {
               <CardContent>
                 <div className="space-y-2">
                   {unprocessedEntries.slice(0, 4).map((entry) => (
-                    <div key={entry.id} className="text-xs text-muted-foreground border-l-2 border-primary/30 pl-2">
+                    <div key={entry.id} className="text-xs text-muted-foreground rounded-md border border-primary/15 bg-primary/5 px-2 py-1">
                       <p className="line-clamp-1">{entry.content}</p>
                     </div>
                   ))}

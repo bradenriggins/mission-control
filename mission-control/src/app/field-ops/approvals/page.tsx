@@ -269,7 +269,7 @@ export default function ApprovalsPage() {
         <div className="flex items-center gap-3">
           <Clock className="h-6 w-6 text-amber-400" />
           <div>
-            <h1 className="text-2xl font-bold">Approval Queue</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Approval Queue</h1>
             <p className="text-sm text-muted-foreground">
               {isEmpty
                 ? "No tasks pending approval"
@@ -407,7 +407,7 @@ export default function ApprovalsPage() {
                   <>
                     <Button
                       size="sm"
-                      className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white"
+                      className="gap-1 bg-success text-white hover:bg-success/90"
                       disabled={batchAction !== null}
                       onClick={handleBatchApprove}
                     >

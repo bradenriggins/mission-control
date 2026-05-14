@@ -195,7 +195,7 @@ export default function AutonomyPage() {
         <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-2">
             <ShieldCheck className="h-5 w-5 text-muted-foreground" />
-            <h1 className="text-xl font-bold">Autonomy Control</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">Autonomy Control</h1>
             <Badge variant="outline" className={cn("uppercase", modeClasses(data.mode))}>{data.mode}</Badge>
             <Badge variant="outline" className="border-slate-500/30 bg-slate-500/10 text-slate-400">Read-only</Badge>
           </div>

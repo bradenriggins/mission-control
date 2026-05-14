@@ -177,7 +177,7 @@ export default function ProjectDetailPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <div className="h-4 w-4 rounded-full" style={{ backgroundColor: project.color }} />
-          <h1 className="text-xl font-bold">{project.name}</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">{project.name}</h1>
           <Badge variant="outline" className="text-xs capitalize">{project.status}</Badge>
         </div>
         <div className="flex items-center gap-2">
@@ -187,7 +187,7 @@ export default function ProjectDetailPage() {
             onClick={() => runProject(projectId)}
             onStop={() => stopProject(projectId)}
             size="md"
-            title={isProjectRunActive(projectId) ? "Project running — click to stop" : "Run all project tasks"}
+            title={isProjectRunActive(projectId) ? "Project running, click to stop" : "Run all project tasks"}
           />
           <Button size="sm" onClick={() => setShowCreateTask(true)} className="gap-1.5">
             <Plus className="h-3.5 w-3.5" /> Task

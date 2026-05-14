@@ -243,7 +243,7 @@ export default function CheckpointsPage() {
 
       <div className="flex items-center justify-between flex-wrap gap-2">
         <div>
-          <h1 className="text-xl font-bold">Checkpoints</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Checkpoints</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             Save and restore your workspace state. Share checkpoints with others or start fresh.
           </p>

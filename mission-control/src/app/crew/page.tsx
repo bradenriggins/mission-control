@@ -172,7 +172,7 @@ export default function CrewPage() {
 
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold">Crew</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Crew</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {agents.length} agent{agents.length !== 1 ? "s" : ""} registered
           </p>

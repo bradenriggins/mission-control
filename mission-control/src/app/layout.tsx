@@ -9,7 +9,7 @@ const inter = Inter({ subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Mission Control",
-  description: "The command center for humans supervising AI agents — Eisenhower matrix, Kanban, objectives, and agent deployment",
+  description: "The command center for humans supervising AI agents, Eisenhower matrix, Kanban, objectives, and agent deployment",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -74,7 +74,7 @@ export default function DecisionsPage() {
     <div className="space-y-6">
       <BreadcrumbNav items={[{ label: "Decisions" }]} />
 
-      <h1 className="text-xl font-bold flex items-center gap-2">
+      <h1 className="text-2xl font-semibold tracking-tight flex items-center gap-2">
         <HelpCircle className="h-5 w-5" />
         Decision Queue
         {pending.length > 0 && (

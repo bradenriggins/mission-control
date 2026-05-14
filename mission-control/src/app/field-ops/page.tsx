@@ -64,21 +64,21 @@ const AUTONOMY_MODES: AutonomyModeInfo[] = [
     label: "Manual Approval",
     icon: ShieldCheck,
     description: "Every field task requires your explicit approval before execution. This is the safest mode.",
-    activeClasses: "bg-emerald-600 text-white hover:bg-emerald-700 border-emerald-600",
+    activeClasses: "bg-success text-white hover:bg-success/90 border-success",
   },
   {
     mode: "approve-high-risk",
     label: "Supervised",
     icon: ShieldAlert,
     description: "Low-risk tasks execute automatically. High-risk actions (payments, publishing, etc.) still require approval.",
-    activeClasses: "bg-amber-500 text-white hover:bg-amber-600 border-amber-500",
+    activeClasses: "bg-warning text-white hover:bg-warning/90 border-warning",
   },
   {
     mode: "full-autonomy",
     label: "Full Autonomy",
     icon: ShieldOff,
     description: "All field tasks execute automatically without approval. Use with extreme caution.",
-    activeClasses: "bg-red-600 text-white hover:bg-red-700 border-red-600",
+    activeClasses: "bg-destructive text-white hover:bg-destructive/90 border-destructive",
   },
 ];
 
@@ -343,7 +343,7 @@ export default function FieldOpsPage() {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <Radio className="h-6 w-6" />
-          <h1 className="text-2xl font-bold">Field Ops</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Field Ops</h1>
         </div>
         <Button size="sm" className="gap-1.5" onClick={() => setMissionFormOpen(true)}>
           <Plus className="h-4 w-4" />
@@ -389,12 +389,12 @@ export default function FieldOpsPage() {
       {/* Getting Started */}
       <GettingStartedCard
         title="Welcome to Field Ops"
-        description="Field Ops lets your AI agents take real actions — posting to social media, sending transactions, calling APIs — with your approval at every step. Start by connecting a service, then create a mission to organize your tasks."
+        description="Field Ops lets your AI agents take real actions, posting to social media, sending transactions, calling APIs, with your approval at every step. Start by connecting a service, then create a mission to organize your tasks."
         steps={[
           "Choose an autonomy level above (start with Manual Approval)",
           "Go to Services to browse and connect integrations",
           "Create a Mission to group related tasks",
-          "Add tasks to your mission — they'll go through your approval workflow",
+          "Add tasks to your mission, they'll go through your approval workflow",
         ]}
         learnMoreHref="/guide#field-ops"
         storageKey="mc-fieldops-dashboard-intro"
@@ -656,7 +656,7 @@ export default function FieldOpsPage() {
                 disabled={updatingMode || !masterPassword.trim()}
                 onClick={handleConfirmAutonomyChange}
                 className={cn(
-                  pendingMode === "full-autonomy" && "bg-red-600 hover:bg-red-700"
+                  pendingMode === "full-autonomy" && "bg-destructive hover:bg-destructive/90"
                 )}
               >
                 {updatingMode ? "Updating..." : "Confirm Change"}

@@ -132,7 +132,7 @@ export default function SkillsPage() {
 
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-xl font-bold">Skills Library</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">Skills Library</h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {skills.length} skill{skills.length !== 1 ? "s" : ""} available
           </p>
