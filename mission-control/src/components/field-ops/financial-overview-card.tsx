@@ -220,7 +220,7 @@ function SummaryCard({
             className="flex items-center gap-2 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <Lock className="h-3 w-3" />
-            <span>Vault locked — click to unlock</span>
+            <span>Vault locked, click to unlock</span>
           </button>
         ) : hasMetrics ? (
           data.snapshots.map((snapshot) => (

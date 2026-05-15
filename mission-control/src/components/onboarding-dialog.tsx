@@ -57,7 +57,7 @@ const steps: Step[] = [
       "Prioritize with the Eisenhower Matrix (Do, Schedule, Delegate, Eliminate)",
       "Track progress with Kanban boards and goal milestones",
       "Delegate to specialized AI agents (Researcher, Developer, Marketer, etc.)",
-      "Execute real actions via Field Ops — social posts, transactions, API calls",
+      "Execute real actions via Field Ops: social posts, transactions, API calls",
     ],
   },
   {
@@ -79,7 +79,7 @@ const steps: Step[] = [
     icon: Flag,
     title: "Your Data, Your Control",
     description:
-      "Everything is stored locally as JSON files — no cloud, no accounts. You have full control over your data.",
+      "Everything is stored locally as JSON files. No cloud, no accounts. You have full control over your data.",
   },
   {
     type: "ready",

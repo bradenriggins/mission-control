@@ -63,7 +63,7 @@ export function SidebarFooter({ collapsed }: SidebarFooterProps) {
         method: "POST",
       });
       if (!res.ok) throw new Error("Request failed");
-      showSuccess("Emergency stop completed — all autonomous operations halted");
+      showSuccess("Emergency stop completed. All autonomous operations halted.");
       setKillDialogOpen(false);
     } catch {
       showError("Emergency stop failed");

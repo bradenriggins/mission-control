@@ -73,7 +73,7 @@ export function ProjectCardLarge({ project, tasks, goals, isRunning, isProjectRu
                   onClick={() => onRun(project.id)}
                   onStop={onStop ? () => onStop(project.id) : undefined}
                   size="md"
-                  title={isProjectRunActive ? "Project running — click to stop" : "Run all project tasks"}
+                  title={isProjectRunActive ? "Project running, click to stop" : "Run all project tasks"}
                 />
               )}
               <Badge variant="outline" className="text-xs capitalize">

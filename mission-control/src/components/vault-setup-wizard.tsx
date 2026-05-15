@@ -38,11 +38,11 @@ interface VaultSetupWizardProps {
 const SECURITY_DETAILS = [
   {
     title: "Password Hashing",
-    text: "Your master password is hashed using scrypt, a memory-hard algorithm that makes brute-force attacks extremely expensive. The hash is stored locally — the password itself is never stored anywhere.",
+    text: "Your master password is hashed using scrypt, a memory-hard algorithm that makes brute-force attacks extremely expensive. The hash is stored locally; the password itself is never stored anywhere.",
   },
   {
     title: "Credential Encryption",
-    text: "Each credential (API key, token, etc.) is encrypted with AES-256-GCM — the same standard used by banks and governments. GCM mode provides both confidentiality and tamper detection.",
+    text: "Each credential (API key, token, etc.) is encrypted with AES-256-GCM, the same standard used by banks and governments. GCM mode provides both confidentiality and tamper detection.",
   },
   {
     title: "Key Derivation",

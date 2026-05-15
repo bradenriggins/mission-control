@@ -143,7 +143,7 @@ export function CommandBar({ onCapture, sidebarOpen, onToggleSidebar, isMobile =
             }, 150);
           }}
           onKeyDown={handleKeyDown}
-          placeholder="Brain dump — capture anything"
+          placeholder="Brain dump, capture anything"
           className="h-9 flex-1 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/60"
         />
         {value.trim() && (

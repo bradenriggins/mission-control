@@ -5,12 +5,13 @@ import { assertPromptPrivacyPreflight, fenceTaskData, enforcePromptLimit } from 
 import type { ProjectRunsFile, ProjectRunTaskEntry } from "./types";
 
 
-const MC_DATA_DIR = process.env.CHCP_MC_DATA_DIR || "/var/lib/mission-control/data";
 // Paths relative to mission-control/
 const DATA_DIR = path.resolve(__dirname, "../../data");
 const FIELD_OPS_DIR = path.join(DATA_DIR, "field-ops");
 const WORKSPACE_ROOT = path.resolve(__dirname, "../../..");
 const COMMANDS_DIR = path.join(WORKSPACE_ROOT, ".claude", "commands");
+const IS_STAGING_WORKSPACE = WORKSPACE_ROOT.startsWith("/home/deploy/staging/mission-control");
+const MC_DATA_DIR = process.env.CHCP_MC_DATA_DIR || (IS_STAGING_WORKSPACE ? "/home/deploy/staging/mc-var/data" : "/var/lib/mission-control/data");
 
 // ─── Data Types (lightweight, no import from src/) ───────────────────────────
 
